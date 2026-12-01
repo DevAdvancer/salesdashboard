@@ -10,7 +10,9 @@ export async function listAllDocuments<T>(input: {
   requireComplete?: boolean;
   maxDocuments?: number;
   take?: number;
+  cursorAfter?: string;
   matches?: (document: T) => boolean;
+  filterPage?: (documents: T[]) => Promise<T[]>;
 }): Promise<T[]> {
   // Keep the small default for UI lists. Large server scans may explicitly use
   // Appwrite's supported 5,000-row limit instead of paying for 50 round trips.
@@ -19,7 +21,7 @@ export async function listAllDocuments<T>(input: {
 
   const documents: T[] = [];
   let scanned = 0;
-  let cursorAfter: string | null = null;
+  let cursorAfter: string | null = input.cursorAfter ?? null;
 
   for (let page = 0; page < maxPages; page += 1) {
     const pageQueries = [...input.queries, Query.limit(pageLimit)];
@@ -40,13 +42,14 @@ export async function listAllDocuments<T>(input: {
 
     const pageDocuments = (response?.documents ?? []) as T[];
     scanned += pageDocuments.length;
-    documents.push(...(input.matches ? pageDocuments.filter(input.matches) : pageDocuments));
+    const matching = input.matches ? pageDocuments.filter(input.matches) : pageDocuments;
+    documents.push(...(input.filterPage && matching.length ? await input.filterPage(matching) : matching));
     if (input.maxDocuments && scanned >= input.maxDocuments) {
       throw new Error('The document scan exceeded its safety limit. Ask an admin to review it.');
     }
     if (input.take !== undefined && documents.length >= input.take) return documents.slice(0, input.take);
 
-    const moreReported = typeof response?.total === 'number' && scanned < response.total;
+    const moreReported = !input.cursorAfter && typeof response?.total === 'number' && scanned < response.total;
     if (pageDocuments.length < pageLimit && !moreReported) {
       return documents;
     }

@@ -2,7 +2,6 @@ jest.mock('node-appwrite', () => ({ Query: {
   equal: (field: string, value: unknown) => `${field}=${JSON.stringify(value)}`,
   greaterThanEqual: (field: string, value: string) => `${field}>=${value}`,
   lessThan: (field: string, value: string) => `${field}<${value}`,
-  isNotNull: (field: string) => `notNull:${field}`,
   or: (queries: string[]) => `or(${queries.join(',')})`,
   orderAsc: (field: string) => `asc:${field}`, orderDesc: (field: string) => `desc:${field}`,
   select: (fields: string[]) => `select:${fields.join(',')}`,
@@ -13,7 +12,7 @@ jest.mock('@/lib/server/appwrite-pagination', () => ({ listAllDocuments: jest.fn
 jest.mock('@/lib/server/beta-feature-access', () => ({ hasBetaFeatureAccess: jest.fn().mockResolvedValue(true) }));
 
 import { addLinkedinConversationMessageAction, exportLinkedinConversationsAction, exportLinkedinConversationReportAction,
-  listLinkedinConversationsAction, listRecentLinkedinConnectionsAction } from '@/app/actions/linkedin/conversations';
+  listLinkedinConversationsAction } from '@/app/actions/linkedin/conversations';
 import { COLLECTIONS } from '@/lib/constants/appwrite';
 import { createAdminClient } from '@/lib/server/appwrite';
 import { listAllDocuments } from '@/lib/server/appwrite-pagination';
@@ -39,39 +38,62 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 it('uses the requested day and event date for both lists, without loading names or transcripts for an empty day', async () => {
-  await expect(listLinkedinConversationsAction({ ...today, mode: 'sent' })).resolves.toEqual([]);
-  await expect(listLinkedinConversationsAction({ ...today, mode: 'accepted' })).resolves.toEqual([]);
+  const empty = { rows: [], nextCursor: null, focused: null };
+  await expect(listLinkedinConversationsAction({ ...today, mode: 'sent' })).resolves.toEqual(empty);
+  await expect(listLinkedinConversationsAction({ ...today, mode: 'accepted' })).resolves.toEqual(empty);
   expect(list.mock.calls).toHaveLength(4);
-  expect(list.mock.calls.map(([options]) => options.queries.slice(-5).join(' '))).toEqual([
+  expect(list.mock.calls.map(([options]) => options.queries.join(' '))).toEqual([
     expect.stringContaining('dateSent>=2026-11-12T00:00:00.000Z dateSent<2026-11-13T00:00:00.000Z'),
     expect.stringContaining('dateSent>=2026-11-12T00:00:00.000Z dateSent<2026-11-13T00:00:00.000Z'),
     expect.stringContaining('acceptedAt>=2026-11-12T05:00:00.000Z acceptedAt<2026-11-13T05:00:00.000Z'),
     expect.stringContaining('acceptedAt>=2026-11-12T05:00:00.000Z acceptedAt<2026-11-13T05:00:00.000Z'),
   ]);
 });
+
+async function mockPage<T>(options: Parameters<typeof list>[0], rows: T[]) {
+  const scoped = options.matches ? rows.filter(options.matches) : rows;
+  const filtered = options.filterPage ? await options.filterPage(scoped) : scoped;
+  return filtered.slice(0, options.take);
+}
 
 it.each(['JANE DOE', 'https://linkedin.com/in/jane-doe/?trk=search', 'Alex Sender'])('searches scoped accepted results by %s', async search => {
-  list.mockResolvedValueOnce([request, { ...request, $id: 'other', agentId: 'other', teamLeadId: 'different-team' }])
-    .mockResolvedValueOnce([]).mockResolvedValueOnce([{ $id: 'agent', name: 'Alex Sender' }]);
-  await expect(listLinkedinConversationsAction({ ...today, mode: 'accepted', search })).resolves.toEqual([
-    expect.objectContaining({ id: 'attempt', agent: 'Alex Sender', dateSent: request.dateSent }),
-  ]);
+  list.mockImplementation(async options => {
+    if (options.collectionId === COLLECTIONS.LINKEDIN_REQUESTS) {
+      return mockPage(options, [request, { ...request, $id: 'other', agentId: 'other', teamLeadId: 'different-team' }]);
+    }
+    return options.collectionId === COLLECTIONS.USERS ? [{ $id: 'agent', name: 'Alex Sender' }] : [];
+  });
+  await expect(listLinkedinConversationsAction({ ...today, mode: 'accepted', search })).resolves.toMatchObject({
+    rows: [expect.objectContaining({ id: 'attempt', agent: 'Alex Sender', dateSent: request.dateSent })],
+  });
 });
 
-it('limits the latest accepted list across live requests and archives and denies agents', async () => {
-  list.mockResolvedValueOnce(Array.from({ length: 10 }, (_, index) => ({ ...request, $id: `live-${index}`, conversationId: `attempt-${index}` })))
-    .mockResolvedValueOnce([{ payload: JSON.stringify({ ...request, $id: 'archived', conversationId: 'archived-attempt',
-      acceptedAt: '2026-11-12T19:00:00.000Z', status: 'withdrawn' }) }])
-    .mockResolvedValueOnce([{ $id: 'agent', name: 'Alex Sender' }]);
-  const recent = await listRecentLinkedinConnectionsAction();
-  expect(recent).toHaveLength(10);
-  expect(recent[0]).toMatchObject({ id: 'archived-attempt', status: 'withdrawn' });
-  expect(list.mock.calls[0][0]).toMatchObject({ take: 10, pageLimit: 10, queries: expect.arrayContaining([
-    'notNull:acceptedAt', 'desc:acceptedAt', 'or(agentId="tl",teamLeadId="tl")',
-  ]) });
-  jest.mocked(getAuthenticatedUserDoc).mockResolvedValue({ ...viewer, role: 'agent' });
-  await expect(listRecentLinkedinConnectionsAction()).rejects.toThrow('Only team leads and leadership');
-  expect(list).toHaveBeenCalledTimes(3);
+it('pages across live and archived attempts, skipping withdrawals and stale archive copies', async () => {
+  const live = Array.from({ length: 11 }, (_, index) => ({ ...request, $id: `live-${index}`, conversationId: `attempt-${index}` }));
+  const legacyWithdrawal = { ...request, $id: 'withdrawn', isActive: false, withdrawnAt: '2026-11-12T19:00:00.000Z' };
+  const archived = { ...request, $id: 'no-longer-live', conversationId: 'archived-attempt', acceptedAt: '2026-11-12T19:00:00.000Z' };
+  list.mockImplementation(async options => {
+    if (options.collectionId === COLLECTIONS.LINKEDIN_REQUESTS) {
+      if (options.queries.some(query => query.startsWith('$id='))) return [legacyWithdrawal];
+      return mockPage(options, options.cursorAfter ? live.slice(9) : [legacyWithdrawal, ...live]);
+    }
+    if (options.collectionId === COLLECTIONS.LINKEDIN_CONVERSATIONS) return mockPage(options, [
+      { $id: 'archive-a', payload: JSON.stringify(archived) },
+      { $id: 'archive-b', payload: JSON.stringify({ ...legacyWithdrawal, isActive: true, withdrawnAt: null }) },
+      { $id: 'archive-c', payload: JSON.stringify({ ...archived, conversationId: 'withdrawn-attempt', status: 'withdrawn' }) },
+    ]);
+    return [{ $id: 'agent', name: 'Alex Sender' }];
+  });
+  const filters = { ...today, mode: 'accepted' as const };
+  const first = await listLinkedinConversationsAction(filters);
+  expect(first.rows.map(row => row.id)).toEqual(['archived-attempt', ...live.slice(0, 9).map(row => row.conversationId)]);
+  expect(first.nextCursor).toEqual({ current: 'live-8', archive: null });
+  list.mockClear();
+  const second = await listLinkedinConversationsAction({ ...filters, cursor: first.nextCursor! });
+  expect(second.rows.map(row => row.id)).toEqual(['attempt-9', 'attempt-10']);
+  expect(second.nextCursor).toBeNull();
+  expect(list.mock.calls[0][0].cursorAfter).toBe('live-8');
+  expect(list.mock.calls.some(([options]) => options.collectionId === COLLECTIONS.LINKEDIN_CONVERSATIONS)).toBe(false);
 });
 
 it('exports both the used sudo account and its main account with the invitation and messages', async () => {

@@ -23,6 +23,10 @@ export function isInvitation(request: LinkedinRequest) {
   return !request.coldCall && request.recordSource !== 'lead_backfill';
 }
 
+export function isAcceptedLinkedinInvitation(request: LinkedinRequest) {
+  return request.status === 'accepted' && Boolean(request.acceptedAt) && !isWithdrawnLinkedinRequest(request);
+}
+
 export function mergeRequests(current: LinkedinRequest[], archive: LinkedinConversationRecord[],
   mode: LinkedinConversationMode, inScope: (request: LinkedinRequest) => boolean) {
   const requests = new Map<string, LinkedinRequest>();
@@ -30,28 +34,33 @@ export function mergeRequests(current: LinkedinRequest[], archive: LinkedinConve
     if (isInvitation(request) && inScope(request)) requests.set(linkedinConversationId(request), request);
   }
   const dateField = mode === 'sent' ? 'dateSent' : 'acceptedAt';
-  return [...requests.values()].sort((left, right) => (right[dateField] || '').localeCompare(left[dateField] || '') ||
+  return [...requests.values()].filter(request => mode === 'sent' || isAcceptedLinkedinInvitation(request))
+    .sort((left, right) => (right[dateField] || '').localeCompare(left[dateField] || '') ||
     left.$id.localeCompare(right.$id) || linkedinConversationId(left).localeCompare(linkedinConversationId(right)));
 }
 
-export async function readLinkedinInvitations(databases: Databases,
-  { start, end, mode }: { start: string; end: string; mode: LinkedinConversationMode }, scope: string[],
-  inScope: (request: LinkedinRequest) => boolean) {
+type InvitationRange = { start: string; end: string; mode: LinkedinConversationMode };
+
+export function linkedinInvitationDateQueries({ start, end, mode }: InvitationRange) {
   const from = linkedinRequestDateBounds(start).start;
   const until = linkedinRequestDateBounds(end).endExclusive;
-  const queries = mode === 'sent' ? [Query.greaterThanEqual('dateSent', from), Query.lessThan('dateSent', until)] : [
+  return mode === 'sent' ? [Query.greaterThanEqual('dateSent', from), Query.lessThan('dateSent', until)] : [
     Query.greaterThanEqual('acceptedAt', easternWallTimeToIso(`${start}T00:00`)),
     Query.lessThan('acceptedAt', easternWallTimeToIso(`${until.slice(0, 10)}T00:00`)),
   ];
+}
+
+export async function readLinkedinInvitations(databases: Databases, range: InvitationRange, scope: string[],
+  inScope: (request: LinkedinRequest) => boolean) {
   const options = { databases, databaseId: DATABASE_ID, requireComplete: true };
-  const scoped = [...queries, ...scope, Query.orderAsc('$id')];
+  const scoped = [...linkedinInvitationDateQueries(range), ...scope, Query.orderAsc('$id')];
   // A resend archives the old attempt before replacing the live pointer.
   // Read live requests first so a concurrent resend cannot fall between scans.
   const current = await listAllDocuments<LinkedinRequest>({ ...options, collectionId: COLLECTIONS.LINKEDIN_REQUESTS,
     queries: [...scoped, Query.select(requestFields)] });
   const archive = await listAllDocuments<LinkedinConversationRecord>({ ...options, collectionId: COLLECTIONS.LINKEDIN_CONVERSATIONS,
     queries: [Query.equal('kind', 'archive'), ...scoped, Query.select(['$id', 'payload'])] });
-  return mergeRequests(current, archive, mode, inScope);
+  return mergeRequests(current, archive, range.mode, inScope);
 }
 
 export async function readTranscripts(databases: Databases, ids: string[]) {

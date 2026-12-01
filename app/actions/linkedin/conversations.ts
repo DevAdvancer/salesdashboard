@@ -14,7 +14,7 @@ import { normalizeProfileUrl } from '@/lib/utils/linkedin-extension-url';
 import { LINKEDIN_CONVERSATION_PAYLOAD_LIMIT, LINKEDIN_MESSAGE_KINDS, LINKEDIN_MESSAGE_TEXT_LIMIT,
   type LinkedinConversationExportRow, type LinkedinConversationListItem } from '@/lib/types/linkedin-conversation';
 import type { LinkedinRequest, User } from '@/lib/types';
-import { buildLinkedinConversationExportRows, isInvitation, mergeRequests, projectLinkedinConversation, readLabels,
+import { buildLinkedinConversationExportRows, isAcceptedLinkedinInvitation, isInvitation, linkedinInvitationDateQueries, projectLinkedinConversation, readLabels,
   readLinkedinInvitations, readTranscripts, requestFields } from '@/lib/server/linkedin-conversation-reads';
 import { canSeeLinkedinReports, resolveLinkedinReportTeamLeadId, assertLinkedinReportTeamScope } from '@/app/actions/linkedin/shared';
 
@@ -22,6 +22,8 @@ const day = z.iso.date();
 const id = z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,35}$/);
 const rangeSchema = z.object({ mode: z.enum(['sent', 'accepted']), start: day, end: day,
   search: z.string().trim().max(300).optional() }).strict();
+const cursorSchema = z.object({ current: id.nullish(), archive: id.nullish() }).strict();
+const pageSchema = rangeSchema.extend({ cursor: cursorSchema.optional(), focusRequestId: id.optional() });
 const referenceSchema = z.object({ requestId: id, conversationId: id }).strict();
 const reportRangeSchema = rangeSchema.omit({ mode: true, search: true })
   .extend({ teamLeadId: id.nullable().optional() });
@@ -30,7 +32,7 @@ const messageSchema = referenceSchema.extend({ id: z.uuid(), date: day, directio
 type Range = z.input<typeof rangeSchema>;
 type Reference = z.input<typeof referenceSchema>;
 type Context = Awaited<ReturnType<typeof authorizedContext>>;
-const RECENT_CONNECTIONS_LIMIT = 10;
+const PAGE_SIZE = 10;
 
 async function authorizedContext() {
   const actor = await getAuthenticatedUserDoc();
@@ -115,32 +117,93 @@ async function listFilteredRequests(context: Context, input: Range, selection?: 
   const requests = await readLinkedinInvitations(databases, parsed.data, scopeQuery(actor),
     request => canReadLinkedinConversation(actor, request));
   const rows = await withAgentNames(context, selection ? requests.filter(request => selection.has(linkedinConversationId(request))) : requests);
-  const term = input.search?.trim().toLowerCase();
-  if (!term) return rows;
+  return rows.filter(conversationSearch(input.search));
+}
+
+function conversationSearch(search?: string) {
+  const term = search?.trim().toLowerCase();
+  if (!term) return () => true;
   let profileTerm = term.replace(/\s+/g, '-');
   try { profileTerm = new URL(normalizeProfileUrl(term)).pathname.toLowerCase(); } catch { /* Match partial profile text. */ }
-  return rows.filter(row => row.agent.toLowerCase().includes(term) || row.company.toLowerCase().includes(term) ||
-    row.targetUrl.toLowerCase().includes(profileTerm));
+  return (row: LinkedinConversationListItem) => row.agent.toLowerCase().includes(term) || row.company.toLowerCase().includes(term) ||
+    row.targetUrl.toLowerCase().includes(profileTerm);
 }
 
-export async function listLinkedinConversationsAction(input: Range) {
-  return listFilteredRequests(await authorizedContext(), input);
-}
+type Cursor = z.infer<typeof cursorSchema>;
+type ArchiveEntry = LinkedinConversationRecord & { $id: string };
 
-export async function listRecentLinkedinConnectionsAction() {
-  const context = await authorizedContext();
+async function readConversationPage(context: Context, input: {
+  mode: Range['mode']; queries: string[]; cursor?: Cursor; search?: string;
+}) {
   const { actor, databases } = context;
-  if (!canReadAllLinkedinConversations(actor) && actor.role !== 'team_lead') throw new Error('Only team leads and leadership can see recent connections.');
-  const queries = [Query.isNotNull('acceptedAt'), ...scopeQuery(actor), Query.orderDesc('acceptedAt'), Query.orderAsc('$id')];
-  const options = { databases, databaseId: DATABASE_ID, requireComplete: true,
-    pageLimit: RECENT_CONNECTIONS_LIMIT, take: RECENT_CONNECTIONS_LIMIT };
-  const matches = (request: LinkedinRequest) => isInvitation(request) && canReadLinkedinConversation(actor, request);
-  const current = await listAllDocuments<LinkedinRequest>({ ...options, collectionId: COLLECTIONS.LINKEDIN_REQUESTS,
-    queries: [...queries, Query.select(requestFields)], matches });
-  const archive = await listAllDocuments<LinkedinConversationRecord>({ ...options, collectionId: COLLECTIONS.LINKEDIN_CONVERSATIONS,
-    queries: [Query.equal('kind', 'archive'), ...queries, Query.select(['$id', 'payload'])],
-    matches: row => matches(JSON.parse(row.payload) as LinkedinRequest) });
-  return withAgentNames(context, mergeRequests(current, archive, 'accepted', matches).slice(0, RECENT_CONNECTIONS_LIMIT));
+  const dateField = input.mode === 'sent' ? 'dateSent' : 'acceptedAt';
+  const queries = [...input.queries, ...scopeQuery(actor), Query.orderDesc(dateField), Query.orderAsc('$id')];
+  const options = { databases, databaseId: DATABASE_ID, requireComplete: true, take: PAGE_SIZE + 1,
+    ...(input.search ? {} : { pageLimit: PAGE_SIZE + 1 }) };
+  const matches = (request: LinkedinRequest) => isInvitation(request) && canReadLinkedinConversation(actor, request) &&
+    (input.mode === 'sent' || isAcceptedLinkedinInvitation(request));
+  const matchesSearch = conversationSearch(input.search);
+  const searchIds = async (requests: LinkedinRequest[]) => {
+    if (!input.search) return null;
+    return new Set((await withAgentNames(context, requests)).filter(matchesSearch).map(row => row.id));
+  };
+
+  // Read live rows first. A resend archives the old attempt before changing the live pointer.
+  const current = input.cursor?.current === null ? [] : await listAllDocuments<LinkedinRequest>({ ...options, collectionId: COLLECTIONS.LINKEDIN_REQUESTS,
+    queries: [...queries, Query.select(requestFields)], cursorAfter: input.cursor?.current, matches,
+    filterPage: input.search ? async rows => {
+      const matching = await searchIds(rows);
+      return rows.filter(row => matching?.has(linkedinConversationId(row)));
+    } : undefined });
+  const archive = input.cursor?.archive === null ? [] : await listAllDocuments<ArchiveEntry>({ ...options, collectionId: COLLECTIONS.LINKEDIN_CONVERSATIONS,
+    queries: [Query.equal('kind', 'archive'), ...queries, Query.select(['$id', 'payload'])], cursorAfter: input.cursor?.archive,
+    filterPage: async rows => {
+      const attempts = rows.map(row => ({ row, request: JSON.parse(row.payload) as LinkedinRequest }))
+        .filter(({ request }) => matches(request));
+      const live = await readLabels<Pick<LinkedinRequest, '$id' | 'conversationId' | 'agentId' | 'accountId' | 'dateSent'>>(databases, COLLECTIONS.LINKEDIN_REQUESTS,
+        [...new Set(attempts.map(({ request }) => request.$id))], ['conversationId', 'agentId', 'accountId', 'dateSent']);
+      const archived = attempts.filter(({ request }) => {
+        const current = live.get(request.$id);
+        return !current || linkedinConversationId(current) !== linkedinConversationId(request);
+      });
+      const matching = await searchIds(archived.map(({ request }) => request));
+      return archived.filter(({ request }) => !matching || matching.has(linkedinConversationId(request))).map(({ row }) => row);
+    } });
+  const candidates = [
+    ...current.map(request => ({ source: 'current' as const, cursor: request.$id, request })),
+    ...archive.map(row => ({ source: 'archive' as const, cursor: row.$id, request: JSON.parse(row.payload) as LinkedinRequest })),
+  ];
+  // Preserve the database order within each source. Live rows break ties across sources.
+  candidates.sort((left, right) => Date.parse(right.request[dateField]!) - Date.parse(left.request[dateField]!));
+  const page = candidates.slice(0, PAGE_SIZE);
+  const nextCursor = candidates.length > PAGE_SIZE ? { ...input.cursor } : null;
+  if (nextCursor) {
+    for (const entry of page) nextCursor[entry.source] = entry.cursor;
+    const remaining = candidates.slice(PAGE_SIZE);
+    if (!remaining.some(entry => entry.source === 'current') && current.length < options.take) nextCursor.current = null;
+    if (!remaining.some(entry => entry.source === 'archive') && archive.length < options.take) nextCursor.archive = null;
+  }
+  return { rows: await withAgentNames(context, page.map(entry => entry.request)), nextCursor };
+}
+
+export async function listLinkedinConversationsAction(input: z.input<typeof pageSchema>) {
+  const context = await authorizedContext();
+  const parsed = pageSchema.safeParse(input);
+  if (!parsed.success || parsed.data.start > parsed.data.end) throw new Error('Choose a valid start and end date.');
+  const { mode, start, end, cursor, search, focusRequestId } = parsed.data;
+  const result = await readConversationPage(context, { mode, queries: linkedinInvitationDateQueries(parsed.data), cursor, search });
+  let focused = result.rows.find(row => row.requestId === focusRequestId) ?? null;
+  if (!focused && focusRequestId && mode === 'accepted') {
+    const request = await context.databases.getDocument(DATABASE_ID, COLLECTIONS.LINKEDIN_REQUESTS, focusRequestId)
+      .catch(error => { if (error.code !== 404) throw error; return null; }) as unknown as LinkedinRequest | null;
+    if (request && isInvitation(request) && isAcceptedLinkedinInvitation(request) && canReadLinkedinConversation(context.actor, request)) {
+      const acceptedDate = getCurrentEasternIsoDate(new Date(request.acceptedAt!));
+      if (acceptedDate >= start && acceptedDate <= end) {
+        [focused] = await withAgentNames(context, [request]);
+      }
+    }
+  }
+  return { ...result, focused };
 }
 
 export async function exportLinkedinConversationsAction(input: Range, selectedIds?: string[]): Promise<LinkedinConversationExportRow[]> {
