@@ -6,7 +6,8 @@ import { assertAuthenticatedUserId } from "@/lib/server/current-user";
 import { listAllDocuments } from "@/lib/server/appwrite-pagination";
 import { COLLECTIONS, DATABASE_ID } from "@/lib/constants/appwrite";
 import { isRoleEligibleForComponent } from "@/lib/constants/component-access";
-import type { MonthlyTarget, MonthlyTargetAssignment, User } from "@/lib/types";
+import { monthlyTargetAssignmentGroup } from "@/lib/utils/monthly-target";
+import type { MonthlyTarget, MonthlyTargetAssignment, MonthlyTargetMetric, User } from "@/lib/types";
 import { getAgentsByTeamLead, getUserByIdOrNull } from "@/lib/services/user-service";
 import { getAppwriteErrorMessage } from "@/lib/server/appwrite-errors";
 import { sendTargetAssignmentEmail } from '@/lib/server/target-assignment-email';
@@ -21,13 +22,8 @@ import { sendTargetAssignmentEmail } from '@/lib/server/target-assignment-email'
  *                                    carrying the per-agent split set by the TL.
  *
  * Admin sets the team total. The TL splits it across agents. The
- * Target-Report page (app/target-report/page.tsx) reads both, sums
- * payments received from `client_payments.updates[].amount` for each
- * lead, and divides by the target to compute achievement.
- *
- * Payments attributed to a lead are excluded from the achievement
- * calculation when the lead's `data.source` is "referral" (see
- * lib/utils/monthly-target-report.ts).
+ * report computes progress from payments or closed leads according to
+ * the team target's metric.
  */
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
@@ -98,6 +94,8 @@ function mapTarget(doc: any): MonthlyTarget {
     teamLeadName: typeof doc.teamLeadName === "string" ? doc.teamLeadName : null,
     monthKey: typeof doc.monthKey === "string" ? doc.monthKey : "",
     totalAmount: parseAmount(doc.totalAmount),
+    metric: doc.metric === "closures" ? "closures" : "amount",
+    assignmentGroupId: typeof doc.assignmentGroupId === "string" ? doc.assignmentGroupId : null,
     note: typeof doc.note === "string" ? doc.note : null,
     createdById: typeof doc.createdById === "string" ? doc.createdById : "",
     createdByName: typeof doc.createdByName === "string" ? doc.createdByName : null,
@@ -109,10 +107,10 @@ function mapTarget(doc: any): MonthlyTarget {
   };
 }
 
-function mapAssignment(doc: any): MonthlyTargetAssignment {
+function mapAssignment(doc: any, targetId: string): MonthlyTargetAssignment {
   return {
     $id: doc.$id,
-    monthlyTargetId: typeof doc.monthlyTargetId === "string" ? doc.monthlyTargetId : "",
+    monthlyTargetId: targetId,
     teamLeadId: typeof doc.teamLeadId === "string" ? doc.teamLeadId : "",
     agentId: typeof doc.agentId === "string" ? doc.agentId : "",
     agentName: typeof doc.agentName === "string" ? doc.agentName : null,
@@ -264,19 +262,18 @@ export async function listMonthlyTargetAssignmentsAction(input: {
     databases,
     databaseId: DATABASE_ID,
     collectionId: COLLECTIONS.MONTHLY_TARGET_ASSIGNMENTS,
-    queries: [Query.equal("monthlyTargetId", input.monthlyTargetId)],
+    queries: [Query.equal("monthlyTargetId", monthlyTargetAssignmentGroup(mapTarget(targetDoc)))],
     pageLimit: 200,
     maxPages: 50,
   });
 
-  return docs.map(mapAssignment);
+  return docs.map(doc => mapAssignment(doc, input.monthlyTargetId));
 }
 
 /**
  * Convenience for the report page: returns a `monthKey -> target` map
  * for every TL the actor can read, and a `monthlyTargetId ->
- * assignments[]` map for the same. Two requests instead of one per
- * target row.
+ * assignments[]` map for the same.
  */
 export async function listMonthlyTargetsWithAssignmentsAction(input: {
   actorId: string;
@@ -299,19 +296,21 @@ export async function listMonthlyTargetsWithAssignmentsAction(input: {
   }
 
   const { databases } = await createAdminClient();
-  const targetIds = targets.map((t) => t.$id);
+  const targetIdsByGroup = new Map(targets.map(target => [monthlyTargetAssignmentGroup(target), target.$id]));
   const allAssignments = await listAllDocuments<any>({
     databases,
     databaseId: DATABASE_ID,
     collectionId: COLLECTIONS.MONTHLY_TARGET_ASSIGNMENTS,
-    queries: [Query.equal("monthlyTargetId", targetIds)],
+    queries: [Query.equal("monthlyTargetId", [...targetIdsByGroup.keys()])],
     pageLimit: 200,
     maxPages: 100,
   });
 
   const assignmentsByTargetId: Record<string, MonthlyTargetAssignment[]> = {};
   for (const doc of allAssignments) {
-    const a = mapAssignment(doc);
+    const targetId = targetIdsByGroup.get(doc.monthlyTargetId);
+    if (!targetId) continue;
+    const a = mapAssignment(doc, targetId);
     if (!assignmentsByTargetId[a.monthlyTargetId]) {
       assignmentsByTargetId[a.monthlyTargetId] = [];
     }
@@ -333,6 +332,7 @@ export async function upsertMonthlyTeamTargetAction(input: {
   teamLeadId: string;
   monthKey: string;
   totalAmount: number;
+  metric?: MonthlyTargetMetric;
   note?: string | null;
 }): Promise<MonthlyTarget> {
   const actor = await getActor(input.actorId);
@@ -366,7 +366,17 @@ export async function upsertMonthlyTeamTargetAction(input: {
     ])
     .then((r) => r.documents[0] ?? null);
 
+  const previousMetric = existing?.metric === "closures" ? "closures" : "amount";
+  const metric = input.metric ?? previousMetric;
+  if (metric !== "amount" && metric !== "closures") throw new Error("Select a valid target type.");
+  if (metric === "closures" && (!Number.isSafeInteger(input.totalAmount) || input.totalAmount < 0)) {
+    throw new Error("Enter a whole number of closures.");
+  }
+  const metricChanged = metric !== previousMetric;
   const payload = {
+    // Switching units invalidates the previous split in the same target write.
+    metric,
+    assignmentGroupId: metricChanged ? ID.unique() : existing?.assignmentGroupId ?? null,
     teamLeadId: input.teamLeadId,
     teamLeadName: tl.name,
     monthKey: input.monthKey,
@@ -394,9 +404,9 @@ export async function upsertMonthlyTeamTargetAction(input: {
         payload,
       );
 
-  if (!existing || Number(existing.totalAmount) !== amount) {
+  if (!existing || metricChanged || Number(existing.totalAmount) !== amount) {
     await sendTargetAssignmentEmail({ email: tl.email, name: tl.name,
-      monthKey: input.monthKey, amount, scope: 'team' });
+      monthKey: input.monthKey, amount, scope: 'team', ...(metric === 'closures' ? { metric } : {}) });
   }
   return mapTarget(doc);
 }
@@ -411,6 +421,7 @@ export async function upsertMonthlyTeamTargetAction(input: {
 export async function replaceMonthlyTargetAssignmentsAction(input: {
   actorId: string;
   monthlyTargetId: string;
+  assignmentGroupId?: string;
   assignments: Array<{ agentId: string; amount: number }>;
 }): Promise<MonthlyTargetAssignment[]> {
   const actor = await getActor(input.actorId);
@@ -426,6 +437,12 @@ export async function replaceMonthlyTargetAssignmentsAction(input: {
   const targetTeamLeadId = String(target.teamLeadId);
   if (actor.role === "team_lead" && targetTeamLeadId !== actor.$id) {
     throw new Error("Not authorized");
+  }
+
+  const monthlyTarget = mapTarget(target);
+  const assignmentGroupId = monthlyTargetAssignmentGroup(monthlyTarget);
+  if ((input.assignmentGroupId ?? input.monthlyTargetId) !== assignmentGroupId) {
+    throw new Error("The target type changed. Reload the report before splitting the new target.");
   }
 
   // Sales-only — getAgentsByTeamLead with "sales" scope drops resume
@@ -444,10 +461,13 @@ export async function replaceMonthlyTargetAssignmentsAction(input: {
     }
   }
 
-  // Sanitize input: drop agents not in the TL's team, drop non-positive amounts.
+  // Validate each eligible agent's submitted target in the team's unit.
   const cleaned: Array<{ agentId: string; agentName: string; amount: number }> = [];
   for (const a of input.assignments) {
     if (!a || typeof a.agentId !== "string" || !validAgentIds.has(a.agentId)) continue;
+    if (monthlyTarget.metric === "closures" && (!Number.isSafeInteger(a.amount) || a.amount < 0)) {
+      throw new Error("Enter a whole number of closures for each agent.");
+    }
     const amount = parseAmount(a.amount);
     if (amount <= 0) continue;
     const agent = teamAgents.find((x) => x.$id === a.agentId);
@@ -458,12 +478,17 @@ export async function replaceMonthlyTargetAssignmentsAction(input: {
     });
   }
 
+  if (monthlyTarget.metric === "closures" &&
+    cleaned.reduce((sum, assignment) => sum + assignment.amount, 0) > monthlyTarget.totalAmount) {
+    throw new Error("Agent targets cannot exceed the team closure target.");
+  }
+
   // Diff against existing rows.
   const existingDocs = await listAllDocuments<any>({
     databases,
     databaseId: DATABASE_ID,
     collectionId: COLLECTIONS.MONTHLY_TARGET_ASSIGNMENTS,
-    queries: [Query.equal("monthlyTargetId", input.monthlyTargetId)],
+    queries: [Query.equal("monthlyTargetId", assignmentGroupId)],
     pageLimit: 200,
     maxPages: 10,
   });
@@ -490,14 +515,14 @@ export async function replaceMonthlyTargetAssignmentsAction(input: {
           updatedByName: actor.name,
         },
       );
-      results.push(mapAssignment(updated));
+      results.push(mapAssignment(updated, input.monthlyTargetId));
     } else {
       const created = await databases.createDocument(
         DATABASE_ID,
         COLLECTIONS.MONTHLY_TARGET_ASSIGNMENTS,
         ID.unique(),
         {
-          monthlyTargetId: input.monthlyTargetId,
+          monthlyTargetId: assignmentGroupId,
           teamLeadId: targetTeamLeadId,
           agentId: next.agentId,
           agentName: next.agentName,
@@ -508,7 +533,7 @@ export async function replaceMonthlyTargetAssignmentsAction(input: {
           updatedByName: actor.name,
         },
       );
-      results.push(mapAssignment(created));
+      results.push(mapAssignment(created, input.monthlyTargetId));
     }
   }
 
@@ -528,7 +553,8 @@ export async function replaceMonthlyTargetAssignmentsAction(input: {
     if (existing && Number(existing.amount) === next.amount) continue;
     const agent = teamAgents.find(user => user.$id === next.agentId);
     if (agent) await sendTargetAssignmentEmail({ email: agent.email, name: agent.name,
-      monthKey: String(target.monthKey), amount: next.amount, scope: 'personal' });
+      monthKey: monthlyTarget.monthKey, amount: next.amount, scope: 'personal',
+      ...(monthlyTarget.metric === 'closures' ? { metric: monthlyTarget.metric } : {}) });
   }
   return results;
 }

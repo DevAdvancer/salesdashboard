@@ -1,4 +1,4 @@
-import type { Lead, MonthlyTarget, MonthlyTargetAssignment, User } from "@/lib/types";
+import type { Lead, MonthlyTarget, MonthlyTargetAssignment, MonthlyTargetMetric, User } from "@/lib/types";
 import { getPrimaryBranchId } from '@/lib/utils/user-branches';
 import { UNASSIGNED_FOLLOWUP_PROFILE_ID } from '@/lib/utils/followup-payment-attribution';
 
@@ -17,6 +17,7 @@ export interface TargetReportAgentRow {
   userName: string;
   /** 0 when the TL has not yet entered a per-agent target. */
   target: number;
+  closures?: number;
   /** Sum of money received from non-referral leads owned by this user, in window. */
   achieved: number;
   /** BGC is included in achieved; exposed separately for the profile breakdown. */
@@ -24,7 +25,7 @@ export interface TargetReportAgentRow {
   /** Other is included in achieved and shown separately in the breakdown. */
   otherAmount?: number;
   followupsAmount?: number;
-  /** achieved / target as a 0-1 fraction. Null when no target has been set. */
+  /** Achievement in the selected unit divided by the target. Null when no target has been set. */
   percent: number | null;
   leadCount: number;
   referralExcludedCount: number;
@@ -42,9 +43,9 @@ export interface TargetReportAgentRow {
 export interface TargetReportTlRow {
   teamLeadId: string;
   teamLeadName: string;
-  /** Sum of per-agent targets on the assignments, or the team-total if
-   *  no assignments exist. May be 0 if neither is set. */
+  metric?: MonthlyTargetMetric;
   target: number;
+  closures?: number;
   achieved: number;
   percent: number | null;
   agents: TargetReportAgentRow[];
@@ -59,6 +60,7 @@ export interface TargetReportTotals {
   achieved: number;
   percent: number | null;
   agentCount: number;
+  closureProgress?: { target: number; achieved: number; percent: number | null };
 }
 
 export interface TargetReportResult {
@@ -185,6 +187,7 @@ export function buildTargetReport(input: {
    */
   technicalPaymentsByAgentId?: Record<string, number>;
   branchMap?: Map<string, string>;
+  closuresByUserId?: Record<string, number>;
 }): TargetReportResult {
   const { targets, assignmentsByTargetId, usersByAgentId, agentStatsByUserId } = input;
   const followupsByAgentId = input.followupsByAgentId ?? {};
@@ -197,7 +200,9 @@ export function buildTargetReport(input: {
   const resolvedAgentIds = new Set<string>();
 
   for (const target of targets) {
+    const metric = target.metric ?? "amount";
     const assignments = assignmentsByTargetId[target.$id] ?? [];
+    const needsNewSplit = Boolean(target.assignmentGroupId) && assignments.length === 0 && target.totalAmount > 0;
     const assignmentsByAgent = new Map<string, MonthlyTargetAssignment>(
       assignments.map((a) => [a.agentId, a]),
     );
@@ -205,7 +210,9 @@ export function buildTargetReport(input: {
       target.teamLeadId,
       ...assignments.map((a) => a.agentId),
       ...[...usersByAgentId.values()].filter(user => user.teamLeadId === target.teamLeadId &&
-        ((agentStatsByUserId[user.$id]?.achieved ?? 0) !== 0 || (followupsByAgentId[user.$id] ?? 0) !== 0)).map(user => user.$id),
+        ((agentStatsByUserId[user.$id]?.achieved ?? 0) !== 0 ||
+          (followupsByAgentId[user.$id] ?? 0) !== 0 ||
+          (metric === "closures" && Boolean(input.closuresByUserId?.[user.$id])))).map(user => user.$id),
     ]);
 
     const agents: TargetReportAgentRow[] = [];
@@ -216,10 +223,11 @@ export function buildTargetReport(input: {
         sumOfOthers += assignment.amount;
       }
     }
-    const calculatedTlTarget = Math.max(0, target.totalAmount - sumOfOthers);
+    const calculatedTlTarget = needsNewSplit ? 0 : Math.max(0, target.totalAmount - sumOfOthers);
 
     let teamTarget = 0;
     let teamAchieved = 0;
+    let teamClosures = 0;
 
     for (const agentId of teamAgentIds) {
       if (!usersByAgentId.has(agentId) || resolvedAgentIds.has(agentId)) continue;
@@ -235,6 +243,8 @@ export function buildTargetReport(input: {
       const agentTarget = agentId === target.teamLeadId ? calculatedTlTarget : (assignment?.amount ?? 0);
       teamTarget += agentTarget;
       teamAchieved += achieved;
+      const closures = input.closuresByUserId?.[agentId] ?? 0;
+      teamClosures += closures;
       
       const branchId = getPrimaryBranchId(agent) || 'unassigned';
       const branchName = input.branchMap?.get(branchId) || "";
@@ -244,10 +254,11 @@ export function buildTargetReport(input: {
         userName: agent.name,
         target: agentTarget,
         achieved,
+        closures,
         bgcAmount: input.bgcByAgentId?.[agentId] ?? 0,
         otherAmount: input.otherByAgentId?.[agentId] ?? 0,
         followupsAmount: (followupsByAgentId[agentId] ?? 0) - (input.bgcByAgentId?.[agentId] ?? 0) - (input.otherByAgentId?.[agentId] ?? 0),
-        percent: toPercent(achieved, agentTarget),
+        percent: toPercent(metric === "closures" ? closures : achieved, agentTarget),
         leadCount: stats.leadCount,
         referralExcludedCount: stats.referralExcludedCount,
         notInterestedCount: stats.notInterestedCount,
@@ -260,20 +271,22 @@ export function buildTargetReport(input: {
       const branchA = a.branchName || "";
       const branchB = b.branchName || "";
       if (branchA !== branchB) return branchA.localeCompare(branchB);
-      return b.achieved - a.achieved || a.userName.localeCompare(b.userName);
+      return (metric === "closures" ? (b.closures ?? 0) - (a.closures ?? 0) : b.achieved - a.achieved) || a.userName.localeCompare(b.userName);
     });
 
     // If no assignments were entered but a team total exists, surface
     // that number as a fallback so the percent still makes sense.
-    const effectiveTarget = teamTarget > 0 ? teamTarget : target.totalAmount;
-    const needsSplit = teamTarget === 0 && target.totalAmount > 0;
+    const effectiveTarget = metric === "closures" || !teamTarget ? target.totalAmount : teamTarget;
+    const needsSplit = needsNewSplit || (teamTarget === 0 && target.totalAmount > 0);
 
     rows.push({
       teamLeadId: target.teamLeadId,
       teamLeadName: target.teamLeadName || target.teamLeadId,
+      metric,
       target: effectiveTarget,
       achieved: teamAchieved,
-      percent: toPercent(teamAchieved, effectiveTarget),
+      closures: teamClosures,
+      percent: toPercent(metric === "closures" ? teamClosures : teamAchieved, effectiveTarget),
       agents,
       needsSplit,
     });
@@ -286,12 +299,13 @@ export function buildTargetReport(input: {
     if (resolvedAgentIds.has(userId)) continue;
     const stats = agentStatsByUserId[userId];
     const achieved = (stats?.achieved ?? 0) + (followupsByAgentId[userId] ?? 0);
-    if (achieved === 0) continue;
+    const closures = input.closuresByUserId?.[userId] ?? 0;
+    if (achieved === 0 && closures === 0) continue;
     const autoTarget = user.role === 'admin' || user.role === 'monitor';
     const target = autoTarget ? Math.max(0, achieved) : 0;
     const percent = toPercent(achieved, target);
     const primary = getPrimaryBranchId(user);
-    const agent: TargetReportAgentRow = { userId, userName: user.name, target, achieved, percent,
+    const agent: TargetReportAgentRow = { userId, userName: user.name, target, achieved, closures, percent,
       bgcAmount: input.bgcByAgentId?.[userId] ?? 0,
       otherAmount: input.otherByAgentId?.[userId] ?? 0,
       followupsAmount: (followupsByAgentId[userId] ?? 0) - (input.bgcByAgentId?.[userId] ?? 0) - (input.otherByAgentId?.[userId] ?? 0),
@@ -314,19 +328,30 @@ export function buildTargetReport(input: {
 
   rows.sort((a, b) => b.achieved - a.achieved || a.teamLeadName.localeCompare(b.teamLeadName));
 
-  // Totals.
-  const totalTarget = rows.reduce((sum, r) => sum + r.target, 0);
-  const totalAchieved = rows.reduce((sum, r) => sum + r.achieved, 0);
-
   return {
     rows,
-    totals: {
-      target: totalTarget,
-      achieved: totalAchieved,
-      percent: toPercent(totalAchieved, totalTarget),
-      agentCount: rows.reduce((sum, r) => sum + r.agents.filter(agent => agent.userId !== UNASSIGNED_FOLLOWUP_PROFILE_ID).length, 0),
-    },
+    totals: summarizeTargetReport(rows),
     unresolvedAgentIds: Array.from(usersByAgentId.keys()).filter((id) => !resolvedAgentIds.has(id)),
+  };
+}
+
+function summarizeTargetReport(rows: TargetReportTlRow[]): TargetReportTotals {
+  const amountRows = rows.filter(row => row.metric !== "closures");
+  const closureRows = rows.filter(row => row.metric === "closures");
+  const target = amountRows.reduce((sum, row) => sum + row.target, 0);
+  const amountAchieved = amountRows.reduce((sum, row) => sum + row.achieved, 0);
+  const closureTarget = closureRows.reduce((sum, row) => sum + row.target, 0);
+  const closures = closureRows.reduce((sum, row) => sum + (row.closures ?? 0), 0);
+
+  return {
+    target,
+    achieved: rows.reduce((sum, row) => sum + row.achieved, 0),
+    percent: toPercent(amountAchieved, target),
+    agentCount: rows.reduce((sum, row) =>
+      sum + row.agents.filter(agent => agent.userId !== UNASSIGNED_FOLLOWUP_PROFILE_ID).length, 0),
+    ...(closureRows.length ? {
+      closureProgress: { target: closureTarget, achieved: closures, percent: toPercent(closures, closureTarget) },
+    } : {}),
   };
 }
 
@@ -343,20 +368,17 @@ export function filterTargetReportForAgent(
   for (const row of result.rows) {
     const agentRow = row.agents.find((a) => a.userId === agentId);
     if (agentRow) {
-      // Return a result with just this agent's row
+      const personalRow = {
+        ...row,
+        target: agentRow.target,
+        achieved: agentRow.achieved,
+        closures: agentRow.closures,
+        percent: agentRow.percent,
+        agents: [agentRow],
+      };
       return {
-        rows: [
-          {
-            ...row,
-            agents: [agentRow],
-          },
-        ],
-        totals: {
-          target: agentRow.target,
-          achieved: agentRow.achieved,
-          percent: agentRow.percent,
-          agentCount: 1,
-        },
+        rows: [personalRow],
+        totals: summarizeTargetReport([personalRow]),
         unresolvedAgentIds: [],
       };
     }

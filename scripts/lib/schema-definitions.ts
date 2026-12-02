@@ -458,9 +458,10 @@ export const collectionSchemas: Record<string, CollectionSchema> = {
       { key: 'teamLeadName', type: 'string', required: false, size: 255 },
       // YYYY-MM string so range queries and uniqueness are simple.
       { key: 'monthKey', type: 'string', required: true, size: 7 },
-      // The total amount the admin set as this team's target for the
-      // month — the upfront side of the achievement calculation.
+      // Value of the team goal in the selected unit. Legacy goals use dollars.
       { key: 'totalAmount', type: 'integer', required: true },
+      { key: 'metric', type: 'enum', values: ['amount', 'closures'], required: false },
+      { key: 'assignmentGroupId', type: 'string', size: 36, required: false },
       { key: 'note', type: 'string', required: false, size: 500 },
       { key: 'createdById', type: 'string', required: true, size: 255 },
       { key: 'createdByName', type: 'string', required: false, size: 255 },

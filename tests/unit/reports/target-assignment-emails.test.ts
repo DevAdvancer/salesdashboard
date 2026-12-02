@@ -5,6 +5,7 @@ const mockEmail = jest.fn();
 const mockExisting = jest.fn();
 const mockAssignments = jest.fn();
 const mockWrite = jest.fn();
+const mockTarget = jest.fn();
 jest.mock('node-appwrite', () => ({ ID: { unique: () => 'new' }, Query: {
   equal: jest.fn(), limit: jest.fn(),
 } }));
@@ -19,7 +20,7 @@ jest.mock('@/lib/server/appwrite-pagination', () => ({ listAllDocuments: () => m
 jest.mock('@/lib/server/appwrite', () => ({ createAdminClient: async () => ({ databases: {
   getDocument: async (_db: string, collection: string) => collection === COLLECTIONS.USERS
     ? { $id: 'admin', name: 'Admin', role: 'admin' }
-    : { $id: 'target', teamLeadId: 'tl', monthKey: '2026-11' },
+    : mockTarget(),
   listDocuments: async () => ({ documents: mockExisting() }),
   updateDocument: (...args: unknown[]) => mockWrite(...args),
   createDocument: (...args: unknown[]) => mockWrite(...args),
@@ -30,6 +31,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockExisting.mockReturnValue([]);
   mockAssignments.mockResolvedValue([]);
+  mockTarget.mockReturnValue({ $id: "target", teamLeadId: "tl", monthKey: "2026-11" });
   mockWrite.mockImplementation(async (_db, _col, id, payload) => ({ $id: id, ...payload }));
 });
 
@@ -58,4 +60,34 @@ test('does not email unchanged or removed personal assignments', async () => {
   mockAssignments.mockResolvedValue([{ $id: 'old', agentId: 'agent', amount: 100 }, { $id: 'removed', agentId: 'tl', amount: 50 }]);
   await replaceMonthlyTargetAssignmentsAction({ actorId: 'admin', monthlyTargetId: 'target', assignments: [{ agentId: 'agent', amount: 100 }] });
   expect(mockEmail).not.toHaveBeenCalled();
+});
+
+test('changing a team target to closures starts a fresh split and sends the new unit', async () => {
+  mockExisting.mockReturnValue([{ $id: 'target', totalAmount: 10 }]);
+  await upsertMonthlyTeamTargetAction({
+    actorId: 'admin', teamLeadId: 'tl', monthKey: '2026-11', totalAmount: 10, metric: 'closures',
+  });
+
+  expect(mockWrite).toHaveBeenCalledWith(expect.anything(), COLLECTIONS.MONTHLY_TARGETS, 'target',
+    expect.objectContaining({ metric: 'closures', assignmentGroupId: 'new', totalAmount: 10 }));
+  expect(mockEmail).toHaveBeenCalledWith(expect.objectContaining({ metric: 'closures', amount: 10 }));
+});
+
+test('only a whole-number split for the current assignment group can be saved', async () => {
+  mockTarget.mockReturnValue({
+    $id: 'target', teamLeadId: 'tl', monthKey: '2026-11',
+    metric: 'closures', assignmentGroupId: 'current', totalAmount: 10,
+  });
+  const input = { actorId: 'admin', monthlyTargetId: 'target', assignments: [{ agentId: 'agent', amount: 3 }] };
+  await expect(replaceMonthlyTargetAssignmentsAction({ ...input, assignmentGroupId: 'older' })).rejects.toThrow('target type changed');
+  await expect(replaceMonthlyTargetAssignmentsAction({
+    ...input, assignmentGroupId: 'current', assignments: [{ agentId: 'agent', amount: 1.5 }],
+  })).rejects.toThrow('whole number');
+  expect(mockWrite).not.toHaveBeenCalled();
+
+  const result = await replaceMonthlyTargetAssignmentsAction({ ...input, assignmentGroupId: 'current' });
+  expect(mockWrite).toHaveBeenCalledWith(expect.anything(), COLLECTIONS.MONTHLY_TARGET_ASSIGNMENTS, 'new',
+    expect.objectContaining({ monthlyTargetId: 'current', amount: 3 }));
+  expect(result[0].monthlyTargetId).toBe('target');
+  expect(mockEmail).toHaveBeenCalledWith(expect.objectContaining({ scope: 'personal', metric: 'closures', amount: 3 }));
 });

@@ -13,7 +13,8 @@ import {
   upsertMonthlyTeamTarget,
 } from "@/lib/services/target-report-service";
 import type { TeamLeadOption } from "@/app/actions/monthly-targets";
-import type { User } from "@/lib/types";
+import { formatTargetValue } from "@/lib/utils/monthly-target";
+import type { MonthlyTarget, MonthlyTargetMetric, User } from "@/lib/types";
 import { formatMonthKey } from "@/lib/utils/month-key";
 import { TlSplitForm } from "./tl-split-form";
 
@@ -23,16 +24,11 @@ interface AdminTargetFormProps {
   onSaved: () => void;
 }
 
-const currency = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  maximumFractionDigits: 0,
-});
-
 export function AdminTargetForm({ user, monthKey, onSaved }: AdminTargetFormProps) {
   const [teamLeads, setTeamLeads] = useState<TeamLeadOption[]>([]);
   const [teamLeadId, setTeamLeadId] = useState<string>("");
-  const [existingTargets, setExistingTargets] = useState<Record<string, number>>({});
+  const [existingTargets, setExistingTargets] = useState<Record<string, MonthlyTarget>>({});
+  const [metric, setMetric] = useState<MonthlyTargetMetric>("amount");
   const [amount, setAmount] = useState<string>("");
   const [note, setNote] = useState<string>("");
   const [saving, setSaving] = useState(false);
@@ -50,6 +46,7 @@ export function AdminTargetForm({ user, monthKey, onSaved }: AdminTargetFormProp
       setLoaded(false);
       setTeamLeadId("");
       setAmount("");
+      setMetric("amount");
       setNote("");
     });
     void (async () => {
@@ -60,8 +57,8 @@ export function AdminTargetForm({ user, monthKey, onSaved }: AdminTargetFormProp
         ]);
         if (cancelled) return;
         setTeamLeads(tls);
-        const map: Record<string, number> = {};
-        for (const t of targets) map[t.teamLeadId] = t.totalAmount;
+        const map: Record<string, MonthlyTarget> = {};
+        for (const t of targets) map[t.teamLeadId] = t;
         setExistingTargets(map);
         setLoaded(true);
       } catch (err) {
@@ -80,15 +77,16 @@ export function AdminTargetForm({ user, monthKey, onSaved }: AdminTargetFormProp
 
   const handleSelect = (id: string) => {
     setTeamLeadId(id);
-    setAmount(
-      id && existingTargets[id] !== undefined ? String(existingTargets[id]) : "",
-    );
+    const existing = existingTargets[id];
+    setAmount(existing ? String(existing.totalAmount) : "");
+    setMetric(existing?.metric ?? "amount");
+    setNote(existing?.note ?? "");
   };
 
   const formattedTargets = useMemo(() => {
-    return Object.entries(existingTargets).map(([id, amount]) => {
+    return Object.entries(existingTargets).map(([id, target]) => {
       const lead = teamLeads.find((t) => t.$id === id);
-      return { id, name: lead?.name ?? id, amount };
+      return { id, name: lead?.name ?? id, target };
     });
   }, [existingTargets, teamLeads]);
 
@@ -99,21 +97,22 @@ export function AdminTargetForm({ user, monthKey, onSaved }: AdminTargetFormProp
       return;
     }
     const value = Number(amount);
-    if (!Number.isFinite(value) || value < 0) {
-      toast({ variant: "destructive", title: "Enter a valid amount" });
+    if (!amount.trim() || !Number.isSafeInteger(value) || value < 0) {
+      toast({ variant: "destructive", title: metric === "closures" ? "Enter a whole number of closures" : "Enter a valid amount" });
       return;
     }
     try {
       setSaving(true);
-      await upsertMonthlyTeamTarget({
+      const saved = await upsertMonthlyTeamTarget({
         actorId: user.$id,
         teamLeadId,
         monthKey,
         totalAmount: value,
+        metric,
         note: note.trim() === "" ? null : note.trim(),
       });
       toast({ title: "Target saved" });
-      setNote("");
+      setExistingTargets(previous => ({ ...previous, [saved.teamLeadId]: saved }));
       onSaved();
     } catch (err) {
       toast({
@@ -131,12 +130,12 @@ export function AdminTargetForm({ user, monthKey, onSaved }: AdminTargetFormProp
       <CardHeader>
         <CardTitle className="text-base">Set Team Target — {formatMonthKey(monthKey)}</CardTitle>
         <p className="text-xs text-muted-foreground">
-          Sets the team total for the month. The TL then splits this amount across their
+          Sets the team target for the month. The TL then splits the target across their
           agents on the report page.
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
-        <form onSubmit={submit} className="grid gap-3 sm:grid-cols-[2fr_1fr_2fr_auto]">
+        <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1.4fr_1fr_2fr_auto]">
           <div className="space-y-1">
             <label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
               Team lead
@@ -160,11 +159,32 @@ export function AdminTargetForm({ user, monthKey, onSaved }: AdminTargetFormProp
             </CrmSelect>
           </div>
           <div className="space-y-1">
-            <label className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Total amount
+            <label htmlFor="team-target-metric" className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              Target by
+            </label>
+            <CrmSelect
+              id="team-target-metric"
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={metric}
+              onChange={(event) => {
+                const nextMetric = event.target.value as MonthlyTargetMetric;
+                const existing = existingTargets[teamLeadId];
+                setMetric(nextMetric);
+                setAmount(existing && (existing.metric ?? "amount") === nextMetric ? String(existing.totalAmount) : "");
+              }}
+            >
+              <option value="amount">Amount collected</option>
+              <option value="closures">Closed leads</option>
+            </CrmSelect>
+          </div>
+          <div className="space-y-1">
+            <label htmlFor="team-target-value" className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              {metric === "closures" ? "Closed leads" : "Amount collected ($)"}
             </label>
             <Input
+              id="team-target-value"
               type="number"
+              required
               inputMode="numeric"
               min={0}
               step={1}
@@ -191,6 +211,12 @@ export function AdminTargetForm({ user, monthKey, onSaved }: AdminTargetFormProp
           </div>
         </form>
 
+        {existingTargets[teamLeadId] && (existingTargets[teamLeadId].metric ?? "amount") !== metric && (
+          <p className="text-xs text-amber-700 dark:text-amber-400">
+            Changing the target type requires a new agent split.
+          </p>
+        )}
+
         {formattedTargets.length > 0 ? (
           <div className="rounded-md border">
             <div className="border-b px-3 py-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -201,7 +227,7 @@ export function AdminTargetForm({ user, monthKey, onSaved }: AdminTargetFormProp
                 <li key={row.id} className="flex items-center justify-between px-3 py-2">
                   <span>{row.name}</span>
                   <span className="font-medium tabular-nums">
-                    {currency.format(row.amount)}
+                    {formatTargetValue(row.target.totalAmount, row.target.metric)}
                   </span>
                 </li>
               ))}
@@ -215,7 +241,9 @@ export function AdminTargetForm({ user, monthKey, onSaved }: AdminTargetFormProp
       </CardContent>
       {teamLeadId ? (
         <div className="border-t">
-            <TlSplitForm user={user} monthKey={monthKey} teamLeadId={teamLeadId} onSaved={onSaved} />
+            <TlSplitForm
+              key={`${monthKey}:${teamLeadId}:${existingTargets[teamLeadId]?.updatedAt ?? ""}`}
+              user={user} monthKey={monthKey} teamLeadId={teamLeadId} onSaved={onSaved} />
         </div>
       ) : null}
     </Card>

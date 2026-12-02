@@ -25,6 +25,7 @@ import { getTechnicalPaymentTotalsByUserAction } from "@/app/actions/technical-p
 import { getCurrentEasternIsoDate } from "@/lib/utils/eastern-date";
 import { computeAgentStatsForDate } from "@/lib/server/stats-aggregator";
 import { listTargetReportContributors } from '@/lib/server/target-report-contributors';
+import { countTargetReportClosures } from "@/lib/server/target-report-closures";
 import { targetReportBranchOwners } from '@/lib/server/target-report-branch-owners';
 import { targetReportBranchSplits } from '@/lib/utils/target-report-branch-splits';
 import { targetUpfrontAmounts } from '@/lib/utils/target-payment-attribution';
@@ -421,7 +422,11 @@ export async function getTargetReportAction(input: {
   const branchMap = new Map<string, string>();
   (branchesResponse.documents as any[]).forEach((b) => branchMap.set(b.$id, b.name));
 
+  const closuresByUserId = targets.some(target => target.metric === "closures")
+    ? await countTargetReportClosures(databases, leadsAndPaymentsStartIso, leadsAndPaymentsEndIso, new Set(usersByAgentId.keys()))
+    : {};
   const result = buildTargetReport({
+    closuresByUserId,
     monthKey: input.monthKey,
     targets,
     assignmentsByTargetId,

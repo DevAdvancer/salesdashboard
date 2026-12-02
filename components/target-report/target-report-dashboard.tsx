@@ -15,12 +15,6 @@ import { TlSplitForm } from "./tl-split-form";
 import { AdminTargetBoundsForm } from "./admin-target-bounds-form";
 import { filterTargetReportForAgent } from "@/lib/utils/monthly-target-report";
 
-const currency = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  maximumFractionDigits: 0,
-});
-
 interface TargetReportDashboardProps {
   user: User;
 }
@@ -30,6 +24,7 @@ export function TargetReportDashboard({ user }: TargetReportDashboardProps) {
   const [selectedMonthKey, setMonthKey] = useState<string | null>(null);
   const monthKey = selectedMonthKey || period.monthKey;
   const loadGeneration = useRef(0);
+  const [formRevision, setFormRevision] = useState(0);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [payload, setPayload] = useState<{
@@ -89,7 +84,11 @@ export function TargetReportDashboard({ user }: TargetReportDashboardProps) {
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => { clearTargetReportCache(); void load(); }}
+            onClick={() => {
+              clearTargetReportCache();
+              setFormRevision(revision => revision + 1);
+              void load();
+            }}
             disabled={loading}>
             <RefreshCw className={`mr-2 h-4 w-4 ${loading ? "animate-spin" : ""}`} />
             Refresh
@@ -99,13 +98,13 @@ export function TargetReportDashboard({ user }: TargetReportDashboardProps) {
 
       {isAdmin && !period.isLoading ? (
         <div className="space-y-4">
-          <AdminTargetForm user={user} monthKey={monthKey} onSaved={() => void load()} />
+          <AdminTargetForm key={formRevision} user={user} monthKey={monthKey} onSaved={() => void load()} />
           <AdminTargetBoundsForm monthKey={monthKey} onSaved={() => void load()} />
         </div>
       ) : null}
 
       {isTl && !period.isLoading ? (
-        <TlSplitForm user={user} monthKey={monthKey} onSaved={() => void load()} />
+        <TlSplitForm key={`${user.$id}:${monthKey}:${formRevision}`} user={user} monthKey={monthKey} onSaved={() => void load()} />
       ) : null}
 
       {error ? (
@@ -128,17 +127,7 @@ export function TargetReportDashboard({ user }: TargetReportDashboardProps) {
       ) : null}
 
       {payload ? (
-        (() => {
-          const result = isAgent ? filterTargetReportForAgent(payload.result, user.$id) : payload.result;
-          return (
-            <p className="text-xs text-muted-foreground">
-              {isAgent
-                ? `Showing your personal target for ${payload.monthLabel}. Your target: ${currency.format(result.totals.target)}. Achieved: ${currency.format(result.totals.achieved)}.`
-                : `Showing ${payload.monthLabel}. Total target: ${currency.format(result.totals.target)}. Achieved: ${currency.format(result.totals.achieved)}.`
-              }
-            </p>
-          );
-        })()
+        <p className="text-xs text-muted-foreground">Reporting period {payload.monthLabel}</p>
       ) : null}
     </div>
   );

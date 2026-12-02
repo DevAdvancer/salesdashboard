@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import type { TargetReportResult, TargetReportTlRow } from "@/lib/utils/monthly-target-report";
+import { formatClosedLeads, formatTargetValue } from "@/lib/utils/monthly-target";
 import { targetReportBranchEntries } from '@/lib/utils/monthly-target-report';
 import { AgentPaymentDetailDialog } from "./agent-payment-detail-dialog";
 
@@ -81,10 +82,13 @@ function TeamRow({ row, onAgentClick }: { row: TargetReportTlRow; onAgentClick?:
         </div>
       </TableCell>
       <TableCell className="text-right tabular-nums">
-        {currency.format(row.target)}
+        {formatTargetValue(row.target, row.metric)}
       </TableCell>
       <TableCell className="text-right tabular-nums">
         {currency.format(row.achieved)}
+        {row.metric === "closures" && (
+          <div className="text-xs text-muted-foreground">{formatClosedLeads(row.closures ?? 0)}</div>
+        )}
       </TableCell>
       <TableCell className="w-[200px]">
         <div className="flex flex-col gap-1">
@@ -117,6 +121,8 @@ export interface TargetReportTableProps {
 export function TargetReportTable({ result, isAgent, monthKey, actorId }: TargetReportTableProps) {
   const [selectedAgent, setSelectedAgent] = useState<{ userId: string; userName: string } | null>(null);
   const canDrillDown = !isAgent && !!monthKey && !!actorId;
+  const closureProgress = result.totals.closureProgress;
+  const showAmountProgress = !closureProgress || result.totals.target > 0;
 
   return (
     <div className="space-y-4">
@@ -128,15 +134,18 @@ export function TargetReportTable({ result, isAgent, monthKey, actorId }: Target
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-semibold tabular-nums">
-              {currency.format(result.totals.target)}
-            </p>
+            {showAmountProgress && (
+              <p className="text-2xl font-semibold tabular-nums">{currency.format(result.totals.target)}</p>
+            )}
+            {closureProgress && (
+              <p className="text-2xl font-semibold tabular-nums">{formatClosedLeads(closureProgress.target)}</p>
+            )}
           </CardContent>
         </Card>
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium text-muted-foreground">
-              Achieved
+              Amount collected
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -152,11 +161,18 @@ export function TargetReportTable({ result, isAgent, monthKey, actorId }: Target
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <p className="text-2xl font-semibold tabular-nums">
-              {result.totals.percent === null
-                ? "—"
-                : percent.format(result.totals.percent)}
-            </p>
+            {showAmountProgress && (
+              <p className="text-2xl font-semibold tabular-nums">
+                {result.totals.percent === null ? "—" : percent.format(result.totals.percent)}
+                {closureProgress && <span className="ml-2 text-xs font-normal text-muted-foreground">Amount targets</span>}
+              </p>
+            )}
+            {closureProgress && (
+              <p className="text-lg font-semibold tabular-nums">
+                {formatClosedLeads(closureProgress.achieved)}
+                {closureProgress.percent !== null && ` · ${percent.format(closureProgress.percent)}`}
+              </p>
+            )}
           </CardContent>
         </Card>
       {!isAgent && (
@@ -201,7 +217,7 @@ export function TargetReportTable({ result, isAgent, monthKey, actorId }: Target
                 <TableRow>
                   <TableHead>Team / Contributor</TableHead>
                   <TableHead className="text-right">Target</TableHead>
-                  <TableHead className="text-right">Achieved</TableHead>
+                  <TableHead className="text-right">{closureProgress ? "Collected / Closed" : "Collected"}</TableHead>
                   <TableHead>Progress</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="text-right">Agents</TableHead>
@@ -251,7 +267,7 @@ export function TargetReportTable({ result, isAgent, monthKey, actorId }: Target
                           <TableRow>
                             <TableHead>Agent</TableHead>
                             <TableHead className="text-right">Target</TableHead>
-                            <TableHead className="text-right">Achieved</TableHead>
+                            <TableHead className="text-right">{row.metric === "closures" ? "Collected / Closed" : "Collected"}</TableHead>
                             <TableHead>Progress</TableHead>
                             <TableHead className="text-right">Leads</TableHead>
                             <TableHead className="text-right">Not Interested</TableHead>
@@ -291,10 +307,13 @@ export function TargetReportTable({ result, isAgent, monthKey, actorId }: Target
                                     </div>
                                   </TableCell>
                                   <TableCell className="text-right tabular-nums">
-                                    {agent.target > 0 ? currency.format(agent.target) : "—"}
+                                    {agent.target > 0 ? formatTargetValue(agent.target, row.metric) : "—"}
                                   </TableCell>
                                   <TableCell className="text-right tabular-nums">
                                     {currency.format(agent.achieved)}
+                                    {row.metric === "closures" && (
+                                      <div className="text-xs text-muted-foreground">{formatClosedLeads(agent.closures ?? 0)}</div>
+                                    )}
                                   </TableCell>
                                   <TableCell className="w-[200px]">
                                     <div className="flex flex-col gap-1">

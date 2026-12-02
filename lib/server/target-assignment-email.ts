@@ -1,3 +1,5 @@
+import type { MonthlyTargetMetric } from '@/lib/types';
+import { formatClosedLeads } from '@/lib/utils/monthly-target';
 import { sendNotificationEmail } from '@/lib/server/email-service';
 import { readTargetMonthBound } from '@/lib/server/reporting-calendar';
 import { calendarMonthWindow } from '@/lib/utils/reporting-period';
@@ -9,12 +11,12 @@ function escapeHtml(value: string) {
 
 // Email delivery must not make a successfully saved target appear to have failed.
 export async function sendTargetAssignmentEmail(input: {
-  email: string; name: string; monthKey: string; amount: number; scope: 'team' | 'personal';
+  email: string; name: string; monthKey: string; amount: number; metric?: MonthlyTargetMetric; scope: 'team' | 'personal';
 }) {
   if (!input.email) return;
   try {
     const period = await readTargetMonthBound(input.monthKey) ?? calendarMonthWindow(input.monthKey);
-    const amount = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(input.amount);
+    const amount = input.metric === 'closures' ? formatClosedLeads(input.amount) : new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(input.amount);
     const message = `Your ${input.scope} sales target for this month is ${amount}.`;
     const dates = targetReportEmailDates(period);
     await sendNotificationEmail({

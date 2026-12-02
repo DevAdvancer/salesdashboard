@@ -769,14 +769,19 @@ export interface TlLeadCount {
 // One document per (team_lead_id, month_key). Admins set the total
 // amount for a TL's team for the month; TLs then split that total
 // across their agents via MonthlyTargetAssignment rows.
+export type MonthlyTargetMetric = "amount" | "closures";
+
 export interface MonthlyTarget {
   $id: string;
   teamLeadId: string;
   teamLeadName?: string | null;
   /** YYYY-MM (e.g. "2026-06") */
   monthKey: string;
-  /** The total target amount the admin set for the TL's team. */
+  /** The goal in dollars or closed leads, according to metric. */
   totalAmount: number;
+  metric?: MonthlyTargetMetric;
+  /** Active assignment group. Legacy targets use their document ID. */
+  assignmentGroupId?: string | null;
   note?: string | null;
   createdById: string;
   createdByName?: string | null;

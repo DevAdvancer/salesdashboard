@@ -6,12 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useToast } from "@/components/ui/use-toast";
 import {
-  listMonthlyTargets,
-  listMonthlyTargetAssignments,
+  listMonthlyTargetsWithAssignments,
   listTeamAgentsForTarget,
   replaceMonthlyTargetAssignments,
 } from "@/lib/services/target-report-service";
 import type { AgentOption } from "@/app/actions/monthly-targets";
+import { formatTargetValue, monthlyTargetAssignmentGroup } from "@/lib/utils/monthly-target";
 import type { MonthlyTarget, User } from "@/lib/types";
 
 interface TlSplitFormProps {
@@ -28,12 +28,6 @@ interface DraftRow {
   amount: number;
 }
 
-const currency = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  maximumFractionDigits: 0,
-});
-
 export function TlSplitForm({ user, monthKey, teamLeadId, onSaved }: TlSplitFormProps) {
   const [agents, setAgents] = useState<AgentOption[]>([]);
   const [target, setTarget] = useState<MonthlyTarget | null>(null);
@@ -45,29 +39,20 @@ export function TlSplitForm({ user, monthKey, teamLeadId, onSaved }: TlSplitForm
     let cancelled = false;
     void (async () => {
       try {
-        const [agentsList, targets] = await Promise.all([
+        const [agentsList, { targets, assignmentsByTargetId }] = await Promise.all([
           listTeamAgentsForTarget({ actorId: user.$id, teamLeadId }),
-          listMonthlyTargets({ actorId: user.$id, monthKey }),
+          listMonthlyTargetsWithAssignments({ actorId: user.$id, monthKey }),
         ]);
         if (cancelled) return;
         setAgents(agentsList);
         const tlToLookup = teamLeadId ?? user.$id;
         const myTarget =
           targets.find((t) => t.teamLeadId === tlToLookup) ?? null;
+        const assignments = myTarget ? assignmentsByTargetId[myTarget.$id] ?? [] : [];
+        setDraft(Object.fromEntries(assignments.map(assignment => [assignment.agentId, assignment.amount])));
         setTarget(myTarget);
-        if (myTarget) {
-          const assignments = await listMonthlyTargetAssignments({
-            actorId: user.$id,
-            monthlyTargetId: myTarget.$id,
-          });
-          if (cancelled) return;
-          const map: Record<string, number> = {};
-          for (const a of assignments) map[a.agentId] = a.amount;
-          setDraft(map);
-        } else {
-          setDraft({});
-        }
       } catch (err) {
+        if (cancelled) return;
         toast({
           variant: "destructive",
           title: "Failed to load split data",
@@ -94,6 +79,8 @@ export function TlSplitForm({ user, monthKey, teamLeadId, onSaved }: TlSplitForm
     [agentsDraftRows],
   );
 
+  const metric = target?.metric ?? "amount";
+  const format = (value: number) => formatTargetValue(value, metric);
   const teamTotal = target?.totalAmount ?? 0;
   const tlRemainder = Math.max(0, teamTotal - agentsTotal);
   const overBy = Math.max(0, agentsTotal - teamTotal);
@@ -103,7 +90,7 @@ export function TlSplitForm({ user, monthKey, teamLeadId, onSaved }: TlSplitForm
     const parsed = Number(value);
     setDraft((prev) => ({
       ...prev,
-      [agentId]: Number.isFinite(parsed) ? Math.max(0, Math.round(parsed)) : 0,
+      [agentId]: Number.isFinite(parsed) ? Math.max(0, metric === "closures" ? parsed : Math.round(parsed)) : 0,
     }));
   };
 
@@ -115,6 +102,10 @@ export function TlSplitForm({ user, monthKey, teamLeadId, onSaved }: TlSplitForm
         title: "No team target set for this month",
         description: "Ask an admin to set the team total first.",
       });
+      return;
+    }
+    if (metric === "closures" && (overBy > 0 || agentsDraftRows.some(row => !Number.isSafeInteger(row.amount)))) {
+      toast({ variant: "destructive", title: "Enter whole numbers within the team closure target" });
       return;
     }
     const cleaned = agentsDraftRows
@@ -129,6 +120,7 @@ export function TlSplitForm({ user, monthKey, teamLeadId, onSaved }: TlSplitForm
       await replaceMonthlyTargetAssignments({
         actorId: user.$id,
         monthlyTargetId: target.$id,
+        assignmentGroupId: monthlyTargetAssignmentGroup(target),
         assignments: cleaned,
       });
       toast({ title: "Split saved" });
@@ -169,8 +161,9 @@ export function TlSplitForm({ user, monthKey, teamLeadId, onSaved }: TlSplitForm
       <CardHeader>
         <CardTitle className="text-base">Split Team Target — {monthKey}</CardTitle>
         <p className="text-xs text-muted-foreground">
-          Distribute the team total across your agents. You can save without it
-          matching the total — the report uses each row as the per-agent denominator.
+          {metric === "closures"
+            ? "Assign a whole number of closures to each agent. The Team Lead receives the remainder."
+            : "Distribute the team target across your agents. The Team Lead receives any remainder."}
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -185,20 +178,20 @@ export function TlSplitForm({ user, monthKey, teamLeadId, onSaved }: TlSplitForm
                 <div className="text-xs uppercase tracking-wider text-muted-foreground">
                   Team total
                 </div>
-                <div className="font-semibold">{currency.format(teamTotal)}</div>
+                <div className="font-semibold">{format(teamTotal)}</div>
               </div>
               <div>
                 <div className="text-xs uppercase tracking-wider text-muted-foreground">
                   Agents total
                 </div>
-                <div className="font-semibold">{currency.format(agentsTotal)}</div>
+                <div className="font-semibold">{format(agentsTotal)}</div>
               </div>
               <div>
                 <div className="text-xs uppercase tracking-wider text-muted-foreground">
                   TL Remainder
                 </div>
                 <div className="font-semibold text-emerald-600">
-                  {currency.format(tlRemainder)}
+                  {format(tlRemainder)}
                 </div>
               </div>
               {overBy > 0 && (
@@ -207,7 +200,7 @@ export function TlSplitForm({ user, monthKey, teamLeadId, onSaved }: TlSplitForm
                     Over by
                   </div>
                   <div className="font-semibold text-red-600">
-                    {currency.format(overBy)}
+                    {format(overBy)}
                   </div>
                 </div>
               )}
@@ -220,7 +213,7 @@ export function TlSplitForm({ user, monthKey, teamLeadId, onSaved }: TlSplitForm
                   disabled={teamTotal <= 0 || agents.length === 0}>
                   Distribute remaining evenly
                 </Button>
-                <Button type="submit" size="sm" onClick={submit} disabled={saving}>
+                <Button type="submit" size="sm" onClick={submit} disabled={saving || (metric === "closures" && overBy > 0)}>
                   {saving ? "Saving…" : "Save split"}
                 </Button>
               </div>
@@ -244,7 +237,7 @@ export function TlSplitForm({ user, monthKey, teamLeadId, onSaved }: TlSplitForm
                       <div className="w-40">
                         {a.$id === tlId ? (
                           <div className="flex h-10 w-full items-center justify-end rounded-md border border-transparent px-3 py-2 text-sm font-semibold tabular-nums text-muted-foreground">
-                            {currency.format(tlRemainder)}
+                            {format(tlRemainder)}
                           </div>
                         ) : (
                           <Input
