@@ -242,21 +242,28 @@ const transporter = nodemailer.createTransport({
   },
 });
 
-export async function sendNotificationEmail({ to, subject, html, text, allowAllRecipients = false, attachments = [] }: {
-  to: string; subject: string; html: string; text?: string; allowAllRecipients?: boolean;
+export async function sendNotificationEmail({ to, cc, subject, html, text, allowAllRecipients = false, attachments = [] }: {
+  to: string; cc?: string; subject: string; html: string; text?: string; allowAllRecipients?: boolean;
   attachments?: Array<{ filename: string; content: string | Buffer; contentType: string }>;
 }) {
-  const requested = to.split(',').map(e => e.trim()).filter(e => allowAllRecipients || (
+  const allowed = (list: string) => list.split(',').map(e => e.trim()).filter(e => e && (allowAllRecipients || (
     e.toLowerCase() !== 'unassigned@silverspaceinc.com' &&
     e.toLowerCase() !== 'teamlead@silverspaceinc.com'
-  ));
+  )));
+  const requested = allowed(to);
 
-  const toList = await excludeInactiveUserEmails((await createAdminClient()).databases, requested);
+  const { databases } = await createAdminClient();
+  const toList = await excludeInactiveUserEmails(databases, requested);
   if (toList.length === 0) {
     console.log(`[email-service] Skipping email to ${to} because all recipients are excluded.`);
     return null;
   }
-  
+  // CC is optional and visible to everyone on the email; anyone already in To is not repeated.
+  const inTo = new Set(toList.map(email => email.toLowerCase()));
+  const ccList = cc ? (await excludeInactiveUserEmails(databases, allowed(cc)))
+    .filter((email, index, list) => !inTo.has(email.toLowerCase()) &&
+      list.findIndex(other => other.toLowerCase() === email.toLowerCase()) === index) : [];
+
   const filteredTo = toList.join(', ');
 
   console.log(`[email-service] Attempting to send email to ${filteredTo} with subject "${subject}"`);
@@ -270,6 +277,7 @@ export async function sendNotificationEmail({ to, subject, html, text, allowAllR
       from: process.env.GMAIL_USER,
       replyTo: process.env.GMAIL_USER,
       to: filteredTo,
+      ...(ccList.length ? { cc: ccList.join(', ') } : {}),
       subject,
       html: renderCrmEmail({ title: subject, html, crmUrl: CRM_PUBLIC_URL }),
       text,
@@ -281,7 +289,7 @@ export async function sendNotificationEmail({ to, subject, html, text, allowAllR
         'Importance': 'Normal'
       }
     });
-    console.log(`[email-service] Successfully sent email to ${filteredTo}. MessageId: ${info.messageId}`);
+    console.log(`[email-service] Successfully sent email to ${filteredTo}${ccList.length ? ` (cc ${ccList.length})` : ''}. MessageId: ${info.messageId}`);
     return info;
   } catch (error) {
     console.error('[email-service] Nodemailer error:', error);

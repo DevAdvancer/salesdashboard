@@ -17,3 +17,19 @@ test('notification transport receives the branded HTML and preserves recipients,
     expect(mockSend.mock.calls[0][0].html).toContain('NCR $1,200');
   } finally { process.env = saved; }
 });
+
+test('CC recipients are visible, deduplicated and never repeat someone already in To', async () => {
+  const saved = { ...process.env };
+  process.env.GMAIL_USER = 'crm@example.test';
+  process.env.GMAIL_APP_PASSWORD = 'test-only';
+  try {
+    mockSend.mockClear();
+    const { sendNotificationEmail } = await import('@/lib/server/email-service');
+    await sendNotificationEmail({ to: 'lead@example.test', cc: 'a@example.test, Lead@example.test,a@example.test,, b@example.test',
+      subject: 'Target', html: '<p>x</p>' });
+    expect(mockSend).toHaveBeenCalledWith(expect.objectContaining({ to: 'lead@example.test', cc: 'a@example.test, b@example.test' }));
+    mockSend.mockClear();
+    await sendNotificationEmail({ to: 'lead@example.test', subject: 'Target', html: '<p>x</p>' });
+    expect(mockSend.mock.calls[0][0]).not.toHaveProperty('cc');
+  } finally { process.env = saved; }
+});

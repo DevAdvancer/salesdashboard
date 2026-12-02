@@ -10,7 +10,6 @@ import { monthlyTargetAssignmentGroup } from "@/lib/utils/monthly-target";
 import type { MonthlyTarget, MonthlyTargetAssignment, MonthlyTargetMetric, User } from "@/lib/types";
 import { getAgentsByTeamLead, getUserByIdOrNull } from "@/lib/services/user-service";
 import { getAppwriteErrorMessage } from "@/lib/server/appwrite-errors";
-import { sendTargetAssignmentEmail } from '@/lib/server/target-assignment-email';
 
 /**
  * Server actions for the monthly-target feature.
@@ -24,6 +23,10 @@ import { sendTargetAssignmentEmail } from '@/lib/server/target-assignment-email'
  * Admin sets the team total. The TL splits it across agents. The
  * report computes progress from payments or closed leads according to
  * the team target's metric.
+ *
+ * Saves send no email. A real change stamps the team target's `updatedAt`;
+ * the 9 AM Eastern job emails each team changed the previous day
+ * (see lib/server/target-assignment-email.ts).
  */
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
@@ -373,6 +376,7 @@ export async function upsertMonthlyTeamTargetAction(input: {
     throw new Error("Enter a whole number of closures.");
   }
   const metricChanged = metric !== previousMetric;
+  const changed = !existing || metricChanged || Number(existing.totalAmount) !== amount;
   const payload = {
     // Switching units invalidates the previous split in the same target write.
     metric,
@@ -385,9 +389,10 @@ export async function upsertMonthlyTeamTargetAction(input: {
     createdById: existing?.createdById ?? actor.$id,
     createdByName: existing?.createdByName ?? actor.name,
     createdAt: existing?.$createdAt ?? now,
-    updatedAt: now,
-    updatedById: actor.$id,
-    updatedByName: actor.name,
+    // Only a real change schedules the next-morning team email.
+    updatedAt: changed ? now : existing?.updatedAt ?? now,
+    updatedById: changed ? actor.$id : existing?.updatedById ?? actor.$id,
+    updatedByName: changed ? actor.name : existing?.updatedByName ?? actor.name,
   };
 
   const doc = existing
@@ -404,10 +409,6 @@ export async function upsertMonthlyTeamTargetAction(input: {
         payload,
       );
 
-  if (!existing || metricChanged || Number(existing.totalAmount) !== amount) {
-    await sendTargetAssignmentEmail({ email: tl.email, name: tl.name,
-      monthKey: input.monthKey, amount, scope: 'team', ...(metric === 'closures' ? { metric } : {}) });
-  }
   return mapTarget(doc);
 }
 
@@ -548,13 +549,12 @@ export async function replaceMonthlyTargetAssignmentsAction(input: {
     }
   }
 
-  for (const next of cleaned) {
-    const existing = existingByAgent.get(next.agentId);
-    if (existing && Number(existing.amount) === next.amount) continue;
-    const agent = teamAgents.find(user => user.$id === next.agentId);
-    if (agent) await sendTargetAssignmentEmail({ email: agent.email, name: agent.name,
-      monthKey: monthlyTarget.monthKey, amount: next.amount, scope: 'personal',
-      ...(monthlyTarget.metric === 'closures' ? { metric: monthlyTarget.metric } : {}) });
+  // A changed split schedules the team's next-morning email (no email now).
+  const splitChanged = cleaned.some(next => Number(existingByAgent.get(next.agentId)?.amount) !== next.amount) ||
+    existingDocs.some(existing => !newAgentIds.has(String(existing.agentId)));
+  if (splitChanged) {
+    await databases.updateDocument(DATABASE_ID, COLLECTIONS.MONTHLY_TARGETS, String(target.$id),
+      { updatedAt: now, updatedById: actor.$id, updatedByName: actor.name });
   }
   return results;
 }
