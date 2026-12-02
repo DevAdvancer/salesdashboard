@@ -16,6 +16,7 @@ import { canUseLinkedinExtension, LinkedinExtensionError, projectExtensionHistor
 import type { LinkedinAccount, LinkedinRequest } from "@/lib/types";
 import type { ExtensionBootstrap, ExtensionCheck, ExtensionRecord, ExtensionState } from "@/lib/types/linkedin-extension";
 import { findProtectedLinkedinLead, LinkedinLeadProtectionError, requestBlocksLinkedinProfile } from '@/lib/server/linkedin-lead-protection';
+import { ProfileReadBudgetError } from '@/lib/server/lead-profile-index';
 import { hasLinkedinConversationAccess } from '@/lib/server/linkedin-conversation-access';
 import { stageLinkedinInvitation } from '@/lib/server/linkedin-conversation-storage';
 import { LINKEDIN_INVITATION_TEXT_LIMIT } from '@/lib/types/linkedin-conversation';
@@ -57,6 +58,17 @@ export async function bootstrapLinkedinExtension(): Promise<ExtensionBootstrap> 
       ...await usage(databases, account, today) }))) };
 }
 
+async function previewProtectedLead(databases: Databases, targetUrl: string) {
+  const read = () => findProtectedLinkedinLead(databases, targetUrl, undefined, { preview: true });
+  try {
+    return await read();
+  } catch (error) {
+    if (!(error instanceof ProfileReadBudgetError) || error.reason !== 'appwrite-unavailable') throw error;
+    await new Promise(resolve => setTimeout(resolve, 250));
+    return read();
+  }
+}
+
 async function inspect(input: { accountId: string; targetUrl: string }, recording = false) {
   const { actor, databases, today } = await context();
   let targetUrl: string;
@@ -77,7 +89,7 @@ async function inspect(input: { accountId: string; targetUrl: string }, recordin
     throw error;
   });
   const [companyRecords, quota, checkedLead] = await Promise.all([
-    companyPromise, usage(databases, account, today), recording ? null : findProtectedLinkedinLead(databases,targetUrl, undefined, { preview: true }),
+    companyPromise, usage(databases, account, today), recording ? null : previewProtectedLead(databases, targetUrl),
   ]);
   const records = companyRecords.filter(record => sameProfile(record.targetUrl, targetUrl) &&
     sameLinkedinCompany(record.company, account.company));

@@ -21,13 +21,22 @@ A failed lookup never means a profile is free.
 The checkpoint advances only after validation under a distributed maintenance
 lock. Its timestamp comes from Appwrite's clock before validation. The cron runs
 every five minutes and reads only leads changed since the previous verified
-checkpoint and their corresponding metadata. Historical coverage is validated
-fully during initial setup. If refresh fails, the older checkpoint remains safe.
+checkpoint and their corresponding metadata. It verifies up to 250 changes per
+batch, with a separate 1,000-row limit for a group sharing an update timestamp,
+and keeps running batches from each verified checkpoint (up to 20 batches or two
+minutes per run), so a bulk change is indexed in one run rather than over many.
+The checkpoint stays inclusive at the first unprocessed timestamp. Historical
+coverage is validated fully during initial setup. A failed batch leaves the
+previous checkpoint in place.
 
-Profile queries allow at most 100 candidates. A 101st overflow probe or a larger
-reported total blocks the operation without accepting an incomplete result. The
-warm server pauses additional probes for 60 seconds. This is a per-lookup and
-per-process guard, not an account-wide billing ceiling across server instances.
+Lookups allow up to 100 exact index matches and scan up to 250 recently updated
+leads in pages of at most 100. Overlapping previews on the same server instance
+share one recent-lead scan. Saves read fresh under the profile lock. If the delta
+exceeds the cap, that server pauses preview probes for the same checkpoint for up
+to 60 seconds. A newer checkpoint bypasses the pause. Incomplete reads never
+authorize a save. The extension API retries a transient read failure once and
+returns recording failures directly. Logs include the failure reason without
+profile data. These limits apply per lookup and server instance.
 Production full-scan fallback is disabled by default; the explicit maintenance
 override `CRM_ALLOW_FULL_PROFILE_SCAN=true` must not be enabled during normal use.
 Protection reads bypass settled caches without evicting dashboard/report lists.
@@ -117,6 +126,8 @@ old lookup behavior. Increasing page size alone reduces HTTP calls, not returned
 rows. Existing polling and preview optimizations remain in place.
 
 To disable the index, change the checkpoint record's `leadId` from `ready`;
-lookups revert to strict fallback. Do not alter lead documents. If maintenance
-crashes while holding `profile-index-refresh`, inspect the process and plan
-before manually clearing that private lock record.
+lookups revert to strict fallback. Do not alter lead documents. The cron clears a
+`profile-index-refresh` lock older than ten minutes (twice its 300-second limit),
+since only a killed run leaves one behind; a younger lock is always respected. If
+the operator setup script crashes while holding it, inspect the process and plan
+before clearing that private lock record manually.

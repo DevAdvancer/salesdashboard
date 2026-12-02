@@ -38,6 +38,7 @@ import { assertAccessibleLinkedinAccount, isBlockingLinkedinRequest } from "@/ap
 import { bootstrapLinkedinExtension, checkLinkedinExtension, recordLinkedinExtension } from "@/lib/server/linkedin-extension";
 import { COLLECTIONS } from "@/lib/constants/appwrite";
 import { findProtectedLinkedinLead, LinkedinLeadProtectionError, requestBlocksLinkedinProfile } from '@/lib/server/linkedin-lead-protection';
+import { ProfileReadBudgetError } from '@/lib/server/lead-profile-index';
 
 const account = { $id: "account-1", assignedUserId: "agent-1", company: "Silverspace", idName: "Account A", accountType: "main", isActive: true, connectionLimit: 3 };
 const databases = { clearReadCacheForCollection: jest.fn(), createDocument: jest.fn(),
@@ -81,6 +82,18 @@ it("checking never writes or resends and recognizes a legacy tracking URL", asyn
   expect(data.history[0].requestId).toBeNull();
   expect(databases.createDocument).not.toHaveBeenCalled();
   expect(createLinkedinRequestAction).not.toHaveBeenCalled();
+});
+
+it('retries a transient preview lookup once without rerunning the other reads', async () => {
+  jest.mocked(findProtectedLinkedinLead).mockRejectedValueOnce(new ProfileReadBudgetError('appwrite-unavailable'));
+  const checked = checkLinkedinExtension(input);
+  await jest.advanceTimersByTimeAsync(250);
+  await expect(checked).resolves.toMatchObject({ canRecord: true });
+  expect(findProtectedLinkedinLead).toHaveBeenCalledTimes(2);
+  expect(getAuthenticatedUserDoc).toHaveBeenCalledTimes(1);
+  expect(listAllDocuments).toHaveBeenCalledTimes(1);
+  expect(databases.listDocuments).toHaveBeenCalledTimes(1);
+  expect(databases.createDocument).not.toHaveBeenCalled();
 });
 it("refuses inactive, resume, and monitoring actors before any account read", async () => {
   for (const override of [{ isActive: false }, { department: "resume" }, { role: "monitor" }]) {

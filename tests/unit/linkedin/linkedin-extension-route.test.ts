@@ -70,6 +70,16 @@ it('returns a bounded retry response when the read circuit opens', async () => {
     body: JSON.stringify({ operation: 'check', accountId: 'a', targetUrl: 'https://linkedin.com/in/person' }) }));
   expect(response.status).toBe(429);
   expect(response.headers.get('retry-after')).toBe('60');
+  expect(checkLinkedinExtension).toHaveBeenCalledTimes(1);
+});
+
+it('returns a transient recording failure without retrying the write', async () => {
+  const { ProfileReadBudgetError } = await import('@/lib/server/lead-profile-index');
+  jest.mocked(recordLinkedinExtension).mockRejectedValue(new ProfileReadBudgetError('appwrite-unavailable'));
+  const response = await POST(new NextRequest(url, { method: 'POST', headers,
+    body: JSON.stringify({ operation: 'record', accountId: 'a', targetUrl: 'https://linkedin.com/in/person' }) }));
+  expect(response.status).toBe(429);
+  expect(recordLinkedinExtension).toHaveBeenCalledTimes(1);
 });
 
 it("retires beta clients without changing stable manual recording", async () => {

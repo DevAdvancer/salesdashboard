@@ -33,7 +33,7 @@ export async function findLeadsForLinkedinProfile(databases: Database, targetUrl
     databases.clearReadCacheForCollection?.(COLLECTIONS.LINKEDIN_LEAD_REGISTRY);
     databases.clearReadCacheForCollection?.(COLLECTIONS.LEADS);
   }
-  const indexed = await indexedProfileCandidates(reads, url);
+  const indexed = await indexedProfileCandidates(reads, url, options);
   if (indexed) return indexed.filter(lead => leadProfileUrl(lead.data) === url);
   if (Reflect.get(process.env, 'NODE_ENV') === 'production' && process.env.CRM_ALLOW_FULL_PROFILE_SCAN !== 'true')
     throw new ProfileReadBudgetError();
