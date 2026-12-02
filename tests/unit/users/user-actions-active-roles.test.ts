@@ -226,4 +226,71 @@ describe('active user role creation actions', () => {
     expect(getCreatedUserPayload()).not.toHaveProperty('assistantManagerId');
     expect(getCreatedUserPayload()).not.toHaveProperty('assistantManagerIds');
   });
+
+  describe('Resume-only roles (Senior TL, Compliance)', () => {
+    const base = { currentUserId: 'admin-1', name: 'Resume Only', email: 'ro@example.com', password: 'password123', branchIds: [] };
+    const RESUME_ONLY = 'Senior TL and Compliance users can only be in the Resume department';
+
+    it.each([undefined, 'sales'] as const)('rejects a Senior TL in department %s before creating the login', async department => {
+      const { createTeamLeadAction } = await import('@/app/actions/user');
+      await expect(createTeamLeadAction({ ...base, role: 'senior_tl', department })).rejects.toThrow(RESUME_ONLY);
+      expect(mockUsersCreate).not.toHaveBeenCalled();
+      expect(mockCreateDocument).not.toHaveBeenCalled();
+    });
+
+    it('creates a Senior TL in the resume department', async () => {
+      const { createTeamLeadAction } = await import('@/app/actions/user');
+      await createTeamLeadAction({ ...base, role: 'senior_tl', department: 'resume' });
+      expect(getCreatedUserPayload()).toMatchObject({ role: 'senior_tl', department: 'resume' });
+    });
+
+    it.each([undefined, 'sales'] as const)('rejects a Compliance user in department %s before creating the login', async department => {
+      const { createAgentAction } = await import('@/app/actions/user');
+      await expect(createAgentAction({ ...base, role: 'compliance', department })).rejects.toThrow(RESUME_ONLY);
+      expect(mockUsersCreate).not.toHaveBeenCalled();
+    });
+
+    it('creates a Compliance user in the resume department and sales team leads as before', async () => {
+      const actions = await import('@/app/actions/user');
+      await actions.createAgentAction({ ...base, role: 'compliance', department: 'resume' });
+      expect(getCreatedUserPayload()).toMatchObject({ role: 'compliance', department: 'resume' });
+      mockCreateDocument.mockClear();
+      await actions.createTeamLeadAction({ ...base, email: 'tl@example.com', branchIds: ['branch-1'], department: 'sales' });
+      expect(getCreatedUserPayload()).toMatchObject({ role: 'team_lead', department: 'sales' });
+    });
+
+    function editTarget(target: Record<string, unknown>) {
+      mockGetDocument.mockResolvedValueOnce({ $id: 'admin-1', role: 'admin', name: 'Admin' })
+        .mockResolvedValueOnce({ $id: 'target', branchIds: [], ...target });
+    }
+
+    it('rejects promoting a sales user to Senior TL or Compliance', async () => {
+      const { updateUserAction } = await import('@/app/actions/user');
+      for (const role of ['senior_tl', 'compliance'] as const) {
+        editTarget({ role: 'team_lead', department: 'sales' });
+        await expect(updateUserAction({ currentUserId: 'admin-1', userId: 'target', role, department: 'sales' })).rejects.toThrow(RESUME_ONLY);
+      }
+      expect(mockUpdateDocument).not.toHaveBeenCalled();
+    });
+
+    it('rejects moving a Senior TL into the sales department', async () => {
+      editTarget({ role: 'senior_tl', department: 'resume' });
+      const { updateUserAction } = await import('@/app/actions/user');
+      await expect(updateUserAction({ currentUserId: 'admin-1', userId: 'target', department: 'sales' })).rejects.toThrow(RESUME_ONLY);
+      expect(mockUpdateDocument).not.toHaveBeenCalled();
+    });
+
+    it('allows the resume role change, and other edits to a legacy sales Senior TL', async () => {
+      const { updateUserAction } = await import('@/app/actions/user');
+      editTarget({ role: 'team_lead', department: 'resume' });
+      await updateUserAction({ currentUserId: 'admin-1', userId: 'target', role: 'senior_tl', department: 'resume' });
+      expect(mockUpdateDocument).toHaveBeenLastCalledWith(expect.any(String), 'users', 'target',
+        expect.objectContaining({ role: 'senior_tl' }), expect.anything());
+
+      editTarget({ role: 'senior_tl' });
+      await updateUserAction({ currentUserId: 'admin-1', userId: 'target', role: 'senior_tl', department: 'sales', branchIds: ['branch-1'] });
+      expect(mockUpdateDocument).toHaveBeenLastCalledWith(expect.any(String), 'users', 'target',
+        expect.objectContaining({ branchIds: ['branch-1'] }), undefined);
+    });
+  });
 });

@@ -16,6 +16,8 @@ import { User, Branch, UserRole, Department } from "@/lib/types";
 import { client, databases } from "@/lib/appwrite";
 import { canDeactivateUser } from '@/lib/utils/user-deactivation';
 import { buildScope, queryKeys } from '@/lib/queries/keys';
+import { isResumeOnlyRole, isRoleAllowedInDepartment, RESUME_ONLY_ROLE_ERROR } from '@/lib/utils/user-department-roles';
+import { buildUserDepartmentViewQueries } from '@/lib/utils/user-department-view-queries';
 
 export function useUserManagement() {
   const searchParams = useSearchParams();
@@ -65,11 +67,11 @@ export function useUserManagement() {
     () => (activeDashboard === "resume" ? "resume" : "all")
   );
 
+  // The list and its counts follow the active dashboard in both directions.
   useEffect(() => {
-    if (activeDashboard === "resume" && departmentFilter === "all") {
-      setDepartmentFilter("resume");
-    }
-  }, [activeDashboard, departmentFilter]);
+    setDepartmentFilter(activeDashboard === "resume" ? "resume" : "all");
+    setCurrentUsersPage(1);
+  }, [activeDashboard]);
 
   const [editRole, setEditRole] = useState<UserRole | null>(null);
   const [editEmail, setEditEmail] = useState("");
@@ -88,13 +90,22 @@ export function useUserManagement() {
 
   const canCreateAdmin = isAdmin || isDeveloper;
   const canCreateDeveloper = isAdmin || isDeveloper;
-  const canCreateSeniorTL = isAdmin || isDeveloper;
+  // Senior TL and Compliance are Resume-only roles: offered only in the Resume view.
+  const isResumeCreateView = activeDashboard === "resume" && createDepartment === "resume";
+  const canCreateSeniorTL = (isAdmin || isDeveloper) && isResumeCreateView;
   const canCreateTeamLead = isAdmin || isDeveloper || isSeniorTL;
   const canCreateAgent = isAdmin || isDeveloper || isTeamLead || isSeniorTL;
   const canCreateLeadGeneration = isAdmin || isDeveloper || isTeamLead || isSeniorTL;
   const canCreateMonitor = isAdmin || isDeveloper;
   const canCreateOperations = isAdmin || isDeveloper;
-  const canCreateCompliance = isAdmin || isDeveloper;
+  const canCreateCompliance = (isAdmin || isDeveloper) && isResumeCreateView;
+
+  useEffect(() => {
+    if (isResumeOnlyRole(createRole) && !isResumeCreateView) {
+      setCreateRole(isAdmin || isDeveloper ? "admin" : "agent");
+    }
+  }, [createRole, isResumeCreateView, isAdmin, isDeveloper]);
+
   const canCreate =
     canCreateAdmin ||
     canCreateDeveloper ||
@@ -122,7 +133,9 @@ export function useUserManagement() {
       setIsLoading(true);
       if (isAdmin || isDeveloper || isMonitor || isOperations || isSeniorTL) {
         const { Query } = await import("appwrite");
-        const baseQueries = isSeniorTL && !isAdmin && !isDeveloper ? [Query.equal('department', 'resume')] : [];
+        const baseQueries = isSeniorTL && !isAdmin && !isDeveloper
+          ? [Query.equal('department', 'resume')]
+          : buildUserDepartmentViewQueries(activeDashboard);
         const [response, activeCount, inactiveCount] = await Promise.all([
           databases.listDocuments(
           process.env.NEXT_PUBLIC_APPWRITE_DATABASE_ID!,
@@ -194,7 +207,7 @@ export function useUserManagement() {
     } finally {
       setIsLoading(false);
     }
-  }, [user, isAdmin, isDeveloper, isMonitor, isOperations, isSeniorTL, currentUsersPage, statusFilter]);
+  }, [user, isAdmin, isDeveloper, isMonitor, isOperations, isSeniorTL, currentUsersPage, statusFilter, activeDashboard]);
 
   const fetchTeamLeadsOnly = useCallback(async () => {
     if (!user) return;
@@ -380,6 +393,15 @@ export function useUserManagement() {
       const isEditingResumeUser = (editingUser.department ?? "sales") === "resume";
 
       if (
+        (role !== editingUser.role || editDepartment !== (editingUser.department ?? "sales")) &&
+        !isRoleAllowedInDepartment(role ?? editingUser.role, editDepartment)
+      ) {
+        setError(RESUME_ONLY_ROLE_ERROR);
+        setIsUpdating(false);
+        return;
+      }
+
+      if (
         (role === "agent" || role === "lead_generation") &&
         !isEditingResumeUser &&
         !selectedTeamLeadId
@@ -504,6 +526,10 @@ export function useUserManagement() {
 
   const handleCreate = useCallback(async () => {
     if (!user || !validateForm()) return;
+    if (!isRoleAllowedInDepartment(createRole, createDepartment)) {
+      setError(RESUME_ONLY_ROLE_ERROR);
+      return;
+    }
 
     try {
       setIsCreating(true);
@@ -609,7 +635,7 @@ export function useUserManagement() {
       );
     } else if (activeDashboard === "sales" && departmentFilter === "all") {
       result = result.filter(
-        (u) => (u.department ?? "sales") === "sales" || isLeadership(u.role)
+        (u) => ((u.department ?? "sales") === "sales" || isLeadership(u.role)) && !isResumeOnlyRole(u.role)
       );
     } else if (departmentFilter !== "all") {
       result = result.filter((u) => (u.department ?? "sales") === departmentFilter);

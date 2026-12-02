@@ -104,9 +104,9 @@ export function EditUserDialog({
                     {(isAdmin || isDeveloper) && <option value="monitor">Monitor</option>}
                     {(isAdmin || isDeveloper) && <option value="operations">Operations</option>}
                     <option value="team_lead">Team Lead</option>
-                    {(isAdmin || isDeveloper) && <option value="senior_tl">Senior TL</option>}
+                    {(isAdmin || isDeveloper) && (editDepartment === "resume" || editRole === "senior_tl") && <option value="senior_tl">Senior TL</option>}
                     <option value="agent">Agent</option>
-                    {(isAdmin || isDeveloper) && <option value="compliance">Compliance</option>}
+                    {(isAdmin || isDeveloper) && (editDepartment === "resume" || editRole === "compliance") && <option value="compliance">Compliance</option>}
                     {editDepartment !== "resume" && (
                       <option value="lead_generation">Lead Generation</option>
                     )}

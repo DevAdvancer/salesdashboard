@@ -6,6 +6,7 @@ import { assertAuthenticatedUserId, getAuthenticatedAccount, getAuthenticatedUse
 import { invalidateDepartmentScopedUserIds } from '@/lib/server/department-user-cache';
 import logger from '@/lib/logger';
 import { CreateTeamLeadInput, CreateAgentInput, Department, UserRole, isValidDepartment } from '@/lib/types';
+import { isRoleAllowedInDepartment, RESUME_ONLY_ROLE_ERROR } from '@/lib/utils/user-department-roles';
 import { COLLECTIONS } from '@/lib/constants/appwrite';
 import { normalizeEmail } from '@/lib/utils/user-hierarchy';
 import { getUserBranchIds, normalizeUserBranches } from '@/lib/utils/user-branches';
@@ -345,6 +346,9 @@ export async function createTeamLeadAction(input: CreateTeamLeadInput & { curren
     }
 
     const { name, email, password, branchIds, primaryBranchId, department } = teamLeadInput;
+    if (!isRoleAllowedInDepartment(role, department ?? 'sales')) {
+        throw new Error(RESUME_ONLY_ROLE_ERROR);
+    }
     const branchMembership = normalizeUserBranches(branchIds, primaryBranchId);
     const { users, databases } = await createAdminClient();
     const userId = ID.unique();
@@ -427,6 +431,9 @@ export async function createAgentAction(input: CreateAgentInput & { currentUserI
     }
 
     const { name, email, password, branchIds, primaryBranchId, department } = agentInput;
+    if (!isRoleAllowedInDepartment(role, department ?? 'sales')) {
+        throw new Error(RESUME_ONLY_ROLE_ERROR);
+    }
     const branchMembership = normalizeUserBranches(branchIds, primaryBranchId);
     const { users, databases } = await createAdminClient();
     const userId = ID.unique();
@@ -526,6 +533,19 @@ export async function updateUserAction(input: {
 
     if (callerDoc.role === 'senior_tl' && targetUserDoc.department !== callerDoc.department) {
         throw new Error("Permission denied: You can only update users in your department");
+    }
+
+    // Senior TL and Compliance are Resume-only. Checked only when the role or
+    // department changes so legacy records can still have other fields edited.
+    const roleChanges = role !== undefined && role !== targetUserDoc.role;
+    const currentDepartment: Department = targetUserDoc.department === 'resume' ? 'resume' : 'sales';
+    const departmentChanges = department !== undefined && department !== currentDepartment;
+    if (roleChanges || departmentChanges) {
+        const finalRole = roleChanges ? role : targetUserDoc.role;
+        const finalDepartment = departmentChanges ? department : currentDepartment;
+        if (!isRoleAllowedInDepartment(finalRole, finalDepartment)) {
+            throw new Error(RESUME_ONLY_ROLE_ERROR);
+        }
     }
 
     const { users, databases } = await createAdminClient();
