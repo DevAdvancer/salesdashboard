@@ -706,7 +706,7 @@ All routes under `app/api/`.
 | Route | Schedule | Description |
 |---|---|---|
 | `/api/cron/payment-reminders` | Configurable | Sends payment reminder emails for overdue payment plans |
-| `/api/cron/linkedin-withdrawal-reminders` | Monday, 14:00 UTC | Automatically withdraws eligible CRM requests and emails a CSV report to Settings recipients; no agent reminders |
+| `/api/cron/linkedin-withdrawal-reminders` | Monday, every 10 minutes from 14:00 to 23:50 UTC | Processes eligible CRM withdrawals in batches and emails a CSV report to Settings recipients |
 
 ### Other
 
@@ -877,7 +877,7 @@ Consists of three sections:
 
 ### Automatic Withdrawal Cron
 
-`/api/cron/linkedin-withdrawal-reminders` retains its existing URL and Monday schedule for compatibility. It automatically marks eligible CRM requests withdrawn using the shared expiration/inactive-agent policy, then emails a CSV report to the report addresses configured in Settings. The scheduled report is sent even when there are zero withdrawals and includes any failure count. The endpoint does not create due reminders or agent completion notifications; a failed withdrawal or report delivery returns a non-success status. It changes CRM records only, not invitations on LinkedIn. The separate Friday warning job remains independent.
+`/api/cron/linkedin-withdrawal-reminders` starts the Monday run at 14:00 UTC and can resume every ten minutes through 23:50 UTC. It records each batch plan and result in the server-only lead history using the existing expiration and inactive-agent policy. A retry can reconcile an interrupted batch against the withdrawal audit and the current request records. Once the sweep is complete, later invocations can retry the email from saved results without processing requests again. The CSV is sent to the Settings report recipients even when there are zero withdrawals. CRM request updates do not change invitations on LinkedIn. Friday warning emails run separately.
 
 ---
 

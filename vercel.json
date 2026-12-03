@@ -16,7 +16,7 @@
     },
     {
       "path": "/api/cron/linkedin-withdrawal-reminders",
-      "schedule": "0 14 * * 1"
+      "schedule": "*/10 14-23 * * 1"
     },
     {
       "path": "/api/cron/friday-withdrawal-warning",

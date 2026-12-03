@@ -11,16 +11,26 @@ import { listDeactivationLinkedinRequests } from '@/lib/server/deactivation-link
 type Databases = Awaited<ReturnType<typeof createAdminClient>>["databases"];
 
 export type LinkedinWithdrawalReason = "inactive agent" | "inactive account" | "expired request";
+export type LinkedinWithdrawalReportRow = {
+  request: Pick<LinkedinRequest, "$id" | "company" | "targetUrl">;
+  agentName: string;
+  reason: LinkedinWithdrawalReason;
+};
 export type LinkedinWithdrawal = {
   request: LinkedinRequest;
   agentName: string;
   reason: LinkedinWithdrawalReason;
 };
 
+export type PlannedLinkedinWithdrawal = LinkedinWithdrawalReportRow & {
+  request: Pick<LinkedinRequest, "$id" | "company" | "targetUrl" | "agentId" | "accountId" | "conversationId">;
+};
+
 export async function listActiveLinkedinRequests(databases: Databases, agentId?: string) {
   databases.clearReadCacheForCollection(COLLECTIONS.LINKEDIN_REQUESTS);
   return listAllDocuments<LinkedinRequest>({
     databases, databaseId: DATABASE_ID, collectionId: COLLECTIONS.LINKEDIN_REQUESTS,
+    requireComplete: true,
     queries: [Query.equal("isActive", true), Query.equal("status", ["sent", "accepted"]),
       ...(agentId ? [Query.equal("agentId", agentId)] : [])],
   });
@@ -39,11 +49,11 @@ export function planLinkedinWithdrawals(
   });
 }
 
-export async function applyLinkedinWithdrawals(databases: Databases, planned: LinkedinWithdrawal[], now: Date,
+export async function applyLinkedinWithdrawals(databases: Databases, planned: PlannedLinkedinWithdrawal[], now: Date,
   onProgress?: (processed: number, total: number) => void) {
   const withdrawn: LinkedinWithdrawal[] = [];
   const errors: Array<{ requestId: string; message: string }> = [];
-  const processEntry = async (entry: LinkedinWithdrawal) => {
+  const processEntry = async (entry: PlannedLinkedinWithdrawal) => {
     try {
       const expires = entry.reason === 'expired request';
       const reads = expires ? databases.uncachedReads : databases;
@@ -111,7 +121,7 @@ function csvCell(value: string) {
 }
 
 export async function sendLinkedinWithdrawalReport(
-  databases: Databases, withdrawn: LinkedinWithdrawal[], now: Date,
+  databases: Databases, withdrawn: LinkedinWithdrawalReportRow[], now: Date,
   options: { sendEmpty?: boolean; failedCount?: number } = {},
 ) {
   if (withdrawn.length === 0 && !options.sendEmpty) return { emailSent: false, recipientCount: 0 };
