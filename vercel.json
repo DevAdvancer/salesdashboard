@@ -43,10 +43,6 @@
       "schedule": "0 21,22 * * 1-5"
     },
     {
-      "path": "/api/cron/target-assignment-email",
-      "schedule": "0 13,14 * * *"
-    },
-    {
       "path": "/api/cron/target-report",
       "schedule": "0 22 * * *"
     },

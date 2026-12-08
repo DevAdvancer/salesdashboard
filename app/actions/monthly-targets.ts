@@ -25,7 +25,7 @@ import { getAppwriteErrorMessage } from "@/lib/server/appwrite-errors";
  * the team target's metric.
  *
  * Saves send no email. A real change stamps the team target's `updatedAt`;
- * the 9 AM Eastern job emails each team changed the previous day
+ * target emails are sent by hand from Settings
  * (see lib/server/target-assignment-email.ts).
  */
 

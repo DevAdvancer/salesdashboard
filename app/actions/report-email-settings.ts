@@ -3,6 +3,7 @@
 import { COLLECTIONS, DATABASE_ID } from '@/lib/constants/appwrite';
 import { createAdminClient } from '@/lib/server/appwrite';
 import { getAuthenticatedAccount, getAuthenticatedUserDoc } from '@/lib/server/current-user';
+import { listPersonTargets, sendPersonTargetEmail } from '@/lib/server/target-assignment-email';
 import { getReportEmails, parseReportEmails, REPORT_EMAIL_MANAGER, REPORT_EMAIL_SETTINGS_ID } from '@/lib/server/report-email-settings';
 
 async function assertReportEmailManager() {
@@ -31,4 +32,26 @@ export async function saveReportEmailSettingsAction(value: string) {
     await databases.createDocument(DATABASE_ID, COLLECTIONS.REPORT_EMAIL_SETTINGS, REPORT_EMAIL_SETTINGS_ID, data);
   }
   return emails;
+}
+
+function assertMonthKey(monthKey: string) {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey)) throw new Error('Choose a valid month.');
+}
+
+/** Everyone with a Sales target for the month, for the one-by-one target emails in Settings. */
+export async function listTargetEmailRecipientsAction(monthKey: string) {
+  await assertReportEmailManager();
+  assertMonthKey(monthKey);
+  const { databases } = await createAdminClient();
+  const people = await listPersonTargets(databases, monthKey);
+  return people.map(({ targetId, userId, name, email, amount, metric, isTeamLead, teamLeadName }) =>
+    ({ targetId, userId, name, email, amount, metric, isTeamLead, teamLeadName }));
+}
+
+/** Sends one person their own target email. Amounts are re-read on the server. */
+export async function sendTargetEmailToPersonAction(input: { monthKey: string; targetId: string; userId: string }) {
+  await assertReportEmailManager();
+  assertMonthKey(input.monthKey);
+  const { databases } = await createAdminClient();
+  return sendPersonTargetEmail(databases, input);
 }

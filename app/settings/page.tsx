@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import { updateOwnProfileAction } from '@/app/actions/profile';
 import { getReportEmailSettingsAction, saveReportEmailSettingsAction } from '@/app/actions/report-email-settings';
 import { ProtectedRoute } from '@/components/protected-route';
+import { TargetEmailSender } from '@/components/settings/target-email-sender';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -328,6 +329,7 @@ function SettingsContent() {
         </Card>
       )}
 
+      <TargetEmailSender enabled={canManageReportEmails} />
 
       <div className="grid gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">

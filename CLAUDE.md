@@ -115,7 +115,6 @@ Automated jobs run via API routes under `app/api/cron/`:
 - `linkedin-withdrawal-reminders/` — Reminds agents to withdraw stale LinkedIn requests
 - `payment-reminders/` — Follows up on pending client payments
 - `partial-paid-reminders/` — Follows up on partially paid client payments
-- `target-assignment-email/` — 9 AM Eastern: one email per team whose monthly target or split changed the previous day (To: team lead; CC: agents with a target and the Settings report recipients). Saving a target sends no email immediately.
 
 ## User Roles
 
