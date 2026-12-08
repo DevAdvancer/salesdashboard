@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/contexts/auth-context";
-import { attendanceExempt } from '@/lib/utils/crm-access-policy';
+import { attendanceExempt, attendanceGateStartsAt, attendanceSelfMarkOpen } from '@/lib/utils/crm-access-policy';
+import { easternWallTimeToIso, getCurrentEasternIsoDate } from '@/lib/utils/eastern-date';
 import { useToast } from "@/components/ui/use-toast";
 import { getMyAttendanceToggleStateAction, markMyselfPresentAction } from "@/app/actions/attendance/mark";
 import { cacheClientRead, clearClientReadCache } from "@/lib/utils/client-read-cache";
@@ -12,31 +13,27 @@ type ToggleState = Awaited<ReturnType<typeof getMyAttendanceToggleStateAction>>;
 
 const REFRESH_MS = 5 * 60 * 1000;
 const ATTENDANCE_TOGGLE_SCOPE = "attendance:self-toggle";
-const FORCE_REFRESH_COOLDOWN_MS = 5 * 1000;
+
+/** The next moment the button can change by itself: 10 AM Eastern today, else the next Eastern midnight. */
+function nextBoundaryMs(now: Date) {
+  const close = Date.parse(attendanceGateStartsAt(now));
+  if (close > now.getTime()) return close;
+  const tomorrow = new Date(Date.parse(`${getCurrentEasternIsoDate(now)}T12:00:00Z`) + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return Date.parse(easternWallTimeToIso(`${tomorrow}T00:00`));
+}
 
 export function AttendanceSelfToggle() {
   const { user } = useAuth();
   const { toast } = useToast();
   const [state, setState] = useState<ToggleState | null>(null);
   const [loading, setLoading] = useState(false);
-  const lastForcedRefreshAt = useRef(0);
+  // Bumped at 10 AM Eastern and at midnight so the label follows the clock without a server call.
+  const [clockTick, setClockTick] = useState(0);
 
   const visible = Boolean(user && !attendanceExempt(user.role));
 
   const refresh = useCallback(async ({ forceRefresh = false }: { forceRefresh?: boolean } = {}) => {
     if (!user || !visible) return;
-    if (typeof document !== "undefined" && document.visibilityState !== "visible" && forceRefresh) {
-      return;
-    }
-
-    if (forceRefresh) {
-      const now = Date.now();
-      if (now - lastForcedRefreshAt.current < FORCE_REFRESH_COOLDOWN_MS) {
-        return;
-      }
-      lastForcedRefreshAt.current = now;
-    }
-
     try {
       const next = await cacheClientRead(
         ATTENDANCE_TOGGLE_SCOPE,
@@ -57,22 +54,36 @@ export function AttendanceSelfToggle() {
     void refresh();
   }, [refresh]);
 
+  // The server is read on load and on a new Eastern day. The open/closed window
+  // is worked out from the clock; the server still checks it on click.
+  const stateDateKey = state?.dateKey;
+  const statePresent = state?.present === true;
   useEffect(() => {
     if (!user || !visible) return;
-    // Refresh only when the user returns to the tab — the attendance window
-    // changes at most twice a day (open/close), so polling is unnecessary.
-    const refreshOnFocus = () => {
-      void refresh({ forceRefresh: true });
+    const newDay = () => Boolean(stateDateKey) && getCurrentEasternIsoDate() !== stateDateKey;
+    const onBoundary = () => {
+      if (newDay()) void refresh({ forceRefresh: true });
+      else setClockTick(tick => tick + 1);
     };
-    window.addEventListener("focus", refreshOnFocus);
+    const timer = window.setTimeout(onBoundary, Math.max(1000, nextBoundaryMs(new Date()) - Date.now() + 1000));
+    // A tab left open overnight (or a sleeping laptop) catches up when it is used again.
+    // Not present yet: a team lead may mark them from the Attendance page, so a
+    // focus re-reads at most once per 5 minutes (shared cache). Present: no call.
+    const onFocus = () => {
+      if (newDay()) void refresh({ forceRefresh: true });
+      else if (!statePresent) void refresh();
+      setClockTick(tick => tick + 1);
+    };
+    window.addEventListener("focus", onFocus);
     return () => {
-      window.removeEventListener("focus", refreshOnFocus);
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", onFocus);
     };
-  }, [refresh, user, visible]);
+  }, [refresh, user, visible, stateDateKey, statePresent, clockTick]);
 
   const view = useMemo(() => {
     const present = state?.present === true;
-    const canMarkPresent = state?.canMarkPresent === true;
+    const canMarkPresent = Boolean(state) && !present && attendanceSelfMarkOpen(new Date());
 
     if (present) {
       return {
@@ -100,7 +111,9 @@ export function AttendanceSelfToggle() {
       disabled: true,
       className: "text-red-600 border-red-600",
     };
-  }, [state?.canMarkPresent, state?.present, state?.windowStatus]);
+    // clockTick re-runs this at 10 AM Eastern and on focus.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state, clockTick]);
 
   if (!user || !visible) return null;
 
