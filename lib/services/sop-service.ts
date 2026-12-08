@@ -24,7 +24,10 @@ export interface UpdateLeadFollowUpInput {
 }
 
 export function updateLeadFollowUp(input: UpdateLeadFollowUpInput): Promise<Lead> {
-  return updateLeadFollowUpAction(input).finally(() => clearClientReadCache('sop:'));
+  return updateLeadFollowUpAction(input).then((lead) => {
+    clearClientReadCache('reports:weekly');
+    return lead;
+  }).finally(() => clearClientReadCache('sop:'));
 }
 
 export function listLeadNotes(actorId: string, leadId: string): Promise<LeadNote[]> {

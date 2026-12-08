@@ -103,6 +103,7 @@ export function WeeklyReportDashboard({ user }: { user: User }) {
           <p className="text-sm text-muted-foreground">
             LinkedIn leads include leads later marked Not Interested and use the lead creation date.
             Not Interested uses the marking date and the previous agent, in Eastern time.
+            Follow-ups count saves that schedule, reschedule, or complete a follow-up during the selected dates.
           </p>
         </CardContent>
       </Card>
@@ -135,7 +136,7 @@ export function WeeklyReportDashboard({ user }: { user: User }) {
           </Card>
           {[
             ["Calls", singleMember.totals.calls],
-            ["Followups", singleMember.totals.followups],
+            ["Follow-ups", singleMember.totals.followups],
             ["Leads", singleMember.totals.leads],
             ["LinkedIn Leads", singleMember.totals.linkedinLeads],
             ["Closures", singleMember.totals.closures],
@@ -187,7 +188,7 @@ export function WeeklyReportDashboard({ user }: { user: User }) {
                   <TableRow className="cursor-default hover:bg-transparent">
                     <TableHead>User</TableHead>
                     <TableHead>Calls</TableHead>
-                    <TableHead>Followups</TableHead>
+                    <TableHead>Follow-ups</TableHead>
                     <TableHead>Leads</TableHead>
                     <TableHead>LinkedIn Leads</TableHead>
                     <TableHead>Closures</TableHead>

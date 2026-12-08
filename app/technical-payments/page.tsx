@@ -3,8 +3,10 @@
 import { getCurrentEasternIsoDate } from '@/lib/utils/eastern-date';
 
 import { useEffect, useState, useMemo, useRef } from "react";
+import { format, parseISO, startOfWeek } from "date-fns";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/contexts/auth-context";
 import { ProtectedRoute } from "@/components/protected-route";
@@ -13,7 +15,7 @@ import {
   type TechnicalPaymentSummary,
 } from "@/app/actions/technical-payments";
 import {
-  Calendar,
+  ArrowRight,
   Download,
   Search,
   TrendingUp,
@@ -46,31 +48,13 @@ function formatDate(iso: string) {
   });
 }
 
-function toIsoDate(date: Date): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "America/New_York",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(date);
-}
-
 function dateRangePresets(customMonthStart?: string) {
   const today = getTodayEst();
-  const nowEst = new Date();
-  const estParts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York",
-    weekday: "short",
-  }).formatToParts(nowEst);
-  const dayOfWeekStr = estParts.find((p) => p.type === "weekday")?.value ?? "Sun";
-  const days = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const dayIndex = days.indexOf(dayOfWeekStr);
-  const startOfWeekMs = nowEst.getTime() - dayIndex * 24 * 60 * 60 * 1000;
-  const startOfWeek = toIsoDate(new Date(startOfWeekMs));
+  const weekStart = format(startOfWeek(parseISO(today), { weekStartsOn: 0 }), "yyyy-MM-dd");
   const startOfMonth = customMonthStart ?? getMonthStartEst();
   return [
     { label: "Today", from: today, to: today },
-    { label: "This Week", from: startOfWeek, to: today },
+    { label: "This Week", from: weekStart, to: today },
     { label: "This Month", from: startOfMonth, to: today },
     { label: "All Time", from: "", to: "" },
   ];
@@ -161,10 +145,14 @@ function TechnicalPaymentsPage() {
   const isAdminLike = isAdmin || isMonitor || isOperations;
   const [payments, setPayments] = useState<TechnicalPaymentSummary[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const currentMonthBounds = useCurrentMonthBounds();
 
   // Filters
-  const [dateFrom, setDateFrom] = useState<string | undefined>();
-  const [dateTo, setDateTo] = useState(() => getTodayEst());
+  const [customRange, setCustomRange] = useState<{ from: string; to: string } | null>(null);
+  const { from: dateFrom, to: dateTo } = customRange ?? {
+    from: currentMonthBounds.isLoading ? "" : currentMonthBounds.leadsFromIso,
+    to: currentMonthBounds.today,
+  };
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [searchAgent, setSearchAgent] = useState("");
   const [companySearch, setCompanySearch] = useState("");
@@ -231,18 +219,6 @@ function TechnicalPaymentsPage() {
     return { assessment, interview, total: assessment + interview, count: filtered.length };
   }, [filtered]);
 
-  const currentMonthBounds = useCurrentMonthBounds();
-  const previousDefaultRange = useRef<{ from: string; to: string } | null>(null);
-  useEffect(() => {
-    if (currentMonthBounds.isLoading) return;
-    const previous = previousDefaultRange.current;
-    const next = { from: currentMonthBounds.leadsFromIso, to: currentMonthBounds.today };
-    if (!previous || (dateFrom === previous.from && dateTo === previous.to)) {
-      if (dateFrom !== next.from) setDateFrom(next.from);
-      if (dateTo !== next.to) setDateTo(next.to);
-    }
-    previousDefaultRange.current = next;
-  }, [currentMonthBounds.isLoading, currentMonthBounds.leadsFromIso, currentMonthBounds.today, dateFrom, dateTo]);
   const presets = dateRangePresets(currentMonthBounds.leadsFromIso);
 
   const handleSort = (field: SortField) => {
@@ -255,8 +231,7 @@ function TechnicalPaymentsPage() {
   };
 
   const clearFilters = () => {
-    setDateFrom(currentMonthBounds.leadsFromIso);
-    setDateTo(getTodayEst());
+    setCustomRange(null);
     setTypeFilter("all");
     setSearchAgent("");
     setCompanySearch("");
@@ -413,20 +388,17 @@ function TechnicalPaymentsPage() {
 
       {/* ── Filter Bar ─────────────────────────────────────────────── */}
       <div className="rounded-2xl border border-[var(--hairline)] bg-card shadow-sm">
-        {/* Date preset row */}
-        <div className="flex flex-wrap items-center gap-2 p-4 border-b border-[var(--hairline)]">
-          <Calendar className="h-4 w-4 text-muted-foreground shrink-0" />
-
-          {/* Preset chips */}
-          <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-3 p-4">
+          <div role="group" aria-label="Date presets" className="flex flex-wrap gap-1.5">
             {presets.map((preset) => {
               const active = dateFrom === preset.from && dateTo === preset.to;
               return (
                 <button
                   key={preset.label}
+                  type="button"
+                  aria-pressed={active}
                   onClick={() => {
-                    setDateFrom(preset.from);
-                    setDateTo(preset.to);
+                    setCustomRange(preset.label === "This Month" ? null : preset);
                   }}
                   className={`rounded-full px-3.5 py-1.5 text-xs font-medium transition-all ${
                     active
@@ -440,25 +412,28 @@ function TechnicalPaymentsPage() {
             })}
           </div>
 
-          {/* Custom date inputs */}
-          <div className="flex items-center gap-2 ml-1">
-            <Input
-              type="date"
-              value={dateFrom || ""}
-              onChange={(e) => setDateFrom(e.target.value)}
-              className="h-8 rounded-lg border border-[var(--hairline)] bg-background px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-[var(--ink)]/20"
+          <div role="group" aria-label="Transaction date range" className="grid w-full items-center gap-2 min-[420px]:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] sm:w-auto sm:grid-cols-[9.5rem_auto_9.5rem]">
+            <DatePicker
+              value={dateFrom}
+              onChange={(from) => setCustomRange({ from, to: dateTo })}
+              maxDate={dateTo || undefined}
+              placeholder="Start date"
+              buttonProps={{ 'aria-label': dateFrom ? `Start date, ${format(parseISO(dateFrom), 'MMM d, yyyy')}` : 'Start date' }}
             />
-            <span className="text-xs text-muted-foreground">→</span>
-            <Input
-              type="date"
+            <ArrowRight aria-hidden="true" className="hidden size-3.5 text-muted-foreground min-[420px]:block" />
+            <DatePicker
               value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
-              className="h-8 rounded-lg border border-[var(--hairline)] bg-background px-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-[var(--ink)]/20"
+              onChange={(to) => setCustomRange({ from: dateFrom, to })}
+              minDate={dateFrom || undefined}
+              placeholder="End date"
+              buttonProps={{ 'aria-label': dateTo ? `End date, ${format(parseISO(dateTo), 'MMM d, yyyy')}` : 'End date' }}
             />
           </div>
 
           {/* Filters toggle */}
           <button
+            type="button"
+            aria-expanded={showFilters}
             onClick={() => setShowFilters((p) => !p)}
             className={`ml-auto flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors ${
               showFilters || hasCustomFilters
@@ -478,7 +453,7 @@ function TechnicalPaymentsPage() {
 
         {/* Expanded filter row */}
         {showFilters && (
-          <div className="flex flex-wrap items-center gap-3 p-4">
+          <div className="flex flex-wrap items-center gap-3 border-t border-[var(--hairline)] p-4">
             {/* Type filter */}
             <CustomSelect
               value={typeFilter}
@@ -534,11 +509,6 @@ function TechnicalPaymentsPage() {
           Showing{" "}
           <span className="font-semibold text-foreground">{filtered.length}</span> of{" "}
           {payments.length} transactions
-          {(dateFrom || dateTo) && (
-            <span className="ml-1 text-xs">
-              ({dateFrom || "…"} → {dateTo || "…"})
-            </span>
-          )}
         </p>
         <div className="flex items-center gap-2 text-sm">
           <span className="text-muted-foreground text-xs">Filtered total:</span>

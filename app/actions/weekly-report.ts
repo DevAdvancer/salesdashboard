@@ -18,6 +18,8 @@ import { getCurrentEasternIsoDate } from "@/lib/utils/eastern-date";
 import { computeAgentStatsForDate } from "@/lib/server/stats-aggregator";
 import { loadWeeklyLeadSourceFacts, summarizeWeeklyLeadSources } from '@/lib/server/weekly-lead-source-report';
 import { getPrimaryBranchId } from '@/lib/utils/user-branches';
+import { expandIsoDateToEnd, expandIsoDateToStart } from '@/lib/utils/iso-date-range';
+import type { LeadHistoryEntry } from '@/lib/server/lead-history';
 
 type WeeklyReportRange = { from: string; to: string };
 
@@ -59,17 +61,6 @@ export type WeeklyReportTeam = {
 export type WeeklyReportResult = {
   range: WeeklyReportRange;
   teams: WeeklyReportTeam[];
-};
-
-type AuditLogDocument = {
-  $id: string;
-  $createdAt: string;
-  action: string;
-  actorId: string;
-  actorName: string;
-  targetId?: string | null;
-  targetType: string;
-  metadata?: string | null;
 };
 
 type LeadDocument = {
@@ -246,16 +237,6 @@ function isReferralLead(dataJson: string): boolean {
   }
 }
 
-function parseAuditMetadata(value: unknown): Record<string, unknown> | null {
-  if (typeof value !== "string") return null;
-  try {
-    const parsed = JSON.parse(value) as Record<string, unknown>;
-    return parsed && typeof parsed === "object" ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
 function parseJsonValue<T>(value: unknown, fallback: T): T {
   if (typeof value !== "string") return fallback;
   try {
@@ -404,10 +385,24 @@ async function listNotInterestedEventsInRange(
   });
 }
 
-async function listAuditLogsInRange(databases: any, range: WeeklyReportRange): Promise<AuditLogDocument[]> {
-  // Audit logs are currently disabled and the collection ID is empty ("").
-  // Attempting to query an empty collection ID will throw an Appwrite exception, crashing the report.
-  return [];
+async function listFollowUpEvents(
+  databases: Awaited<ReturnType<typeof createAdminClient>>['databases'],
+  from: string,
+  to: string,
+) {
+  return listAllDocuments<Pick<LeadHistoryEntry, '$id' | 'eventType' | 'actorId' | 'payload'>>({
+    databases: databases.uncachedReads ?? databases,
+    databaseId: DATABASE_ID,
+    collectionId: COLLECTIONS.LEAD_HISTORY,
+    queries: [
+      Query.greaterThanEqual('$createdAt', expandIsoDateToStart(from)),
+      Query.lessThanEqual('$createdAt', expandIsoDateToEnd(to)),
+      Query.select(['$id', 'eventType', 'actorId', 'payload']),
+      Query.orderAsc('$id'),
+    ],
+    pageLimit: 500,
+    requireComplete: true,
+  });
 }
 
 async function listClientPaymentsUpdatedInRange(databases: any, range: WeeklyReportRange): Promise<ClientPaymentRecord[]> {
@@ -537,8 +532,8 @@ export async function getWeeklyReportAction(input: {
     stats.push(...todayStats);
   }
 
-  const [auditLogs, followupRecords, leadFacts] = await Promise.all([
-    listAuditLogsInRange(databases, range),
+  const [followUpEvents, followupRecords, leadFacts] = await Promise.all([
+    listFollowUpEvents(databases, fromIso, toIso),
     listFollowupPaymentsInRange(databases, range),
     loadWeeklyLeadSourceFacts({ databases, startDate: fromIso, endDate: toIso }),
   ]);
@@ -605,17 +600,16 @@ export async function getWeeklyReportAction(input: {
     addMetrics(ensureMetrics(agentId), sourceMetrics);
   }
 
-  auditLogs.forEach((log) => {
-    if (!scopedUserIds.has(log.actorId)) return;
-    const metadata = parseAuditMetadata(log.metadata);
-    if (!metadata || metadata.kind !== "FOLLOW_UP") return;
-    const snapshot = (metadata.snapshot ?? null) as any;
-    if (snapshot && snapshot.nextAction === "Call") {
-      addMetrics(ensureMetrics(log.actorId), { calls: 1 });
-    } else if (snapshot && snapshot.nextFollowUpAt) {
-      addMetrics(ensureMetrics(log.actorId), { followups: 1 });
-    }
-  });
+  for (const event of followUpEvents) {
+    if (!scopedUserIds.has(event.actorId) || (event.eventType !== 'LEAD_UPDATE' && event.eventType !== 'LEAD_CREATE')) continue;
+    const { changes } = parseJsonValue<{ changes?: Record<string, { from: unknown; to: unknown } | undefined> } | null>(event.payload, null) ?? {};
+    const dateChange = changes?.nextFollowUpAt;
+    const statusChange = changes?.followUpStatus;
+    const completed = statusChange?.to === 'completed' && statusChange.from !== 'completed';
+    const scheduled = typeof dateChange?.to === 'string' && Number.isFinite(Date.parse(dateChange.to)) &&
+      Date.parse(dateChange.to) !== Date.parse(String(dateChange.from)) && statusChange?.to !== 'completed';
+    if (completed || scheduled) addMetrics(ensureMetrics(event.actorId), { followups: 1 });
+  }
 
   followupRecords.forEach((record) => {
     const leadId = typeof record.leadId === "string" ? record.leadId : "";

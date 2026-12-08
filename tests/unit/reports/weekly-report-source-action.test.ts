@@ -55,3 +55,34 @@ test('rejects an impersonated actor before loading report data', async () => {
   await expect(getWeeklyReportAction({ actorId: 'other-agent', from: '2026-07-01', to: '2026-10-21' })).rejects.toThrow('Unauthorized');
   expect(mockFacts).not.toHaveBeenCalled();
 });
+
+test('counts saved follow-up changes in the Eastern report window for the scoped agent', async () => {
+  const { Query } = jest.requireMock('node-appwrite');
+  const { getWeeklyReportAction } = await import('@/app/actions/weekly-report');
+  const due = '2026-10-24T15:00:00.000Z';
+  const dateChange = { from: null, to: due };
+  const completion = { from: 'pending', to: 'completed' };
+  const entry = (changes: object, eventType = 'LEAD_UPDATE', actorId = 'agent') => ({
+    eventType, actorId, payload: JSON.stringify({ changes }),
+  });
+  mockListAll.mockImplementation(async ({ collectionId }) => collectionId === COLLECTIONS.LEAD_HISTORY ? [
+    entry({ nextFollowUpAt: dateChange, nextAction: { from: null, to: 'Call' } }),
+    entry({ nextFollowUpAt: { from: due, to: '2026-10-26T15:00:00.000Z' } }),
+    entry({ followUpStatus: completion, lastContactedAt: dateChange }),
+    entry({ nextFollowUpAt: dateChange }, 'LEAD_UPDATE_ATTEMPT'),
+    entry({ nextFollowUpAt: dateChange }, 'LEAD_UPDATE_FAILED'),
+    entry({ nextFollowUpAt: dateChange }, 'LEAD_HISTORY_BASELINE'),
+    entry({ nextFollowUpAt: dateChange }, 'LEAD_UPDATE', 'other-agent'),
+    entry({ nextAction: { from: 'Call', to: 'Email' } }),
+    entry({ nextFollowUpAt: { from: due, to: null } }),
+    entry({ nextFollowUpAt: { from: due, to: '2026-10-24T11:00:00-04:00' } }),
+    { eventType: 'LEAD_UPDATE', actorId: 'agent', payload: 'null' },
+  ] : []);
+
+  const result = await getWeeklyReportAction({ actorId: 'agent', from: '2026-10-19', to: '2026-10-25' });
+
+  expect(Query.greaterThanEqual).toHaveBeenCalledWith('$createdAt', '2026-10-19T04:00:00.000Z');
+  expect(Query.lessThanEqual).toHaveBeenCalledWith('$createdAt', '2026-10-26T03:59:59.999Z');
+  expect(result.teams[0].members[0].metrics.followups).toBe(3);
+  expect(result.teams[0].totals.followups).toBe(3);
+});

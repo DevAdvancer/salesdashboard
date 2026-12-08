@@ -1,5 +1,6 @@
 import type { Branch, Lead, LgHandoff, User, ClientPaymentPlan } from '@/lib/types';
 import { normalizeLeadStatus } from '@/lib/utils/lead-status-workflow';
+import { getCurrentEasternIsoDate } from '@/lib/utils/eastern-date';
 
 export const STALE_LEAD_DAYS = 14;
 
@@ -283,14 +284,6 @@ function getFollowUpDate(lead: Lead): Date | null {
   return Number.isNaN(parsedDate.getTime()) ? null : parsedDate;
 }
 
-function isSameLocalDay(left: Date, right: Date): boolean {
-  return (
-    left.getFullYear() === right.getFullYear() &&
-    left.getMonth() === right.getMonth() &&
-    left.getDate() === right.getDate()
-  );
-}
-
 function createBranchSummary(branch: Branch): BranchDashboardSummary {
   return {
     branchId: branch.$id,
@@ -326,6 +319,7 @@ export function buildLeadershipDashboardInsights({
   paymentSummaries = [],
   now = new Date(),
 }: BuildLeadershipDashboardInsightsInput): LeadershipDashboardInsights {
+  const today = getCurrentEasternIsoDate(now);
   const roleCounts: DashboardRoleCounts = {
     teamLeads: 0,
     agents: 0,
@@ -414,8 +408,9 @@ export function buildLeadershipDashboardInsights({
     const leadIsStale = isStaleLead(currentLead, now);
     const followUpDate = getFollowUpDate(currentLead);
     const hasPendingFollowUp = Boolean(followUpDate && !currentLead.isClosed && currentLead.followUpStatus !== 'completed');
-    const followUpIsOverdue = Boolean(hasPendingFollowUp && followUpDate && followUpDate.getTime() < now.getTime() && !isSameLocalDay(followUpDate, now));
-    const followUpIsDueToday = Boolean(hasPendingFollowUp && followUpDate && isSameLocalDay(followUpDate, now));
+    const followUpDay = hasPendingFollowUp && followUpDate ? getCurrentEasternIsoDate(followUpDate) : null;
+    const followUpIsOverdue = followUpDay !== null && followUpDay < today;
+    const followUpIsDueToday = followUpDay === today;
     const inFollowUpScope = hasPendingFollowUp && !isExcludedFromFollowUpQueue(currentLead);
     const followUpCountsTowardQueue = inFollowUpScope && (followUpIsOverdue || followUpIsDueToday);
     const status = normalizeStatus(currentLead.status);

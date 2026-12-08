@@ -387,6 +387,21 @@ describe('buildLeadershipDashboardInsights', () => {
     expect(tl2).toBeUndefined();
   });
 
+  it('uses Eastern midnight to classify pending follow-ups', () => {
+    const { followUpQueue } = buildLeadershipDashboardInsights({
+      users: [], branches, now: new Date('2026-12-08T04:30:00.000Z'),
+      leads: [
+        lead({ $id: 'overdue', nextFollowUpAt: '2026-12-07T04:59:59.999Z' }),
+        lead({ $id: 'today', nextFollowUpAt: '2026-12-07T05:00:00.000Z' }),
+        lead({ $id: 'upcoming', nextFollowUpAt: '2026-12-08T05:00:00.000Z' }),
+      ],
+    });
+
+    expect(followUpQueue.overdue.map((item) => item.leadId)).toEqual(['overdue']);
+    expect(followUpQueue.dueToday.map((item) => item.leadId)).toEqual(['today']);
+    expect(followUpQueue.upcoming.map((item) => item.leadId)).toEqual(['upcoming']);
+  });
+
   it('surfaces pending follow-ups for every status except Not Interested and Backed Out', () => {
     // Work queue follow-ups should show ALL pending follow-ups EXCEPT for
     // leads that are already terminal for the "needs action" flow
