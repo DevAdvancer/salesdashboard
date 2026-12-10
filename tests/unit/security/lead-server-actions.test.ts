@@ -1051,8 +1051,9 @@ describe('lead server action authorization', () => {
     });
     const saved = JSON.parse(mockUpdateDocument.mock.calls[0][3].data);
     expect(saved).toEqual(expect.objectContaining({ ...contacts, notes: 'Called client' }));
-    expect(mockCreateDocument).toHaveBeenCalledWith('database', expect.any(String), expect.any(String),
-      expect.objectContaining({ action: 'LEAD_UPDATE', actorId: 'teamLead-1', targetId: 'lead-1' }));
+    // Audit logging was retired; no write to an empty collection ID is attempted.
+    expect(mockCreateDocument).not.toHaveBeenCalledWith('database', expect.any(String), expect.any(String),
+      expect.objectContaining({ action: 'LEAD_UPDATE' }));
   });
 
   it.each([

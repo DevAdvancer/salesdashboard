@@ -74,6 +74,7 @@ async function readSecurityIdentity(jar: CookieReader, passToken?: string | null
   const project = process.env.NEXT_PUBLIC_APPWRITE_PROJECT_ID!;
   const credentials = jwt ? [{ jwt }] : [`a_session_${project}`, `a_session_${project}_legacy`, project]
     .map(name => ({ session: jar.get(name)?.value })).filter(item => item.session);
+  let unavailable = false;
   for (const credential of credentials) {
     const client = sessionClient();
     if (impersonation) client.addHeader('X-Appwrite-Response-Format', '1.9.0');
@@ -82,7 +83,12 @@ async function readSecurityIdentity(jar: CookieReader, passToken?: string | null
     const accountApi = new Account(client);
     let account; let session;
     try { bumpRequestCount(); bumpRequestCount(); [account, session] = await Promise.all([accountApi.get(), accountApi.getSession('current')]); }
-    catch { continue; }
+    catch (error) {
+      // A rejected credential: try the next one. No answer (network failure or an
+      // Appwrite outage) is not a sign-out, so it is reported as unavailable.
+      if (isAppwriteUnavailable(error)) unavailable = true;
+      continue;
+    }
     if (impersonation) {
       // Always validate the real operator's native MFA and live activation first.
       const operatorUser = await checkedUser(account);
@@ -111,7 +117,14 @@ async function readSecurityIdentity(jar: CookieReader, passToken?: string | null
       ? pass.status : undefined;
     return { account, session, user, ...(preverified ? { preverified } : {}) };
   }
+  if (unavailable) throw new CrmAccessError(503, 'Your session could not be checked right now. Please retry.', 'APPWRITE_UNAVAILABLE');
   throw new CrmAccessError(401, 'Please sign in again.', 'UNAUTHENTICATED');
+}
+/** Network failure (fetch TypeError) or an Appwrite 429/5xx: the session was not judged. */
+function isAppwriteUnavailable(error: unknown) {
+  if (error instanceof TypeError) return true;
+  const code = (error as { code?: unknown })?.code;
+  return typeof code === 'number' && (code === 429 || code >= 500);
 }
 /** Hash of the native credential cookies; the access cookie is bound to it. */
 function credentialKey(reader: CookieReader) {

@@ -1,7 +1,7 @@
 import { Account, Client } from "node-appwrite";
 import { cookies } from "next/headers";
 import { NextRequest, NextResponse } from "next/server";
-import { accessCookieFor, CRM_ACCESS_COOKIE, crmAccessEnabled, evaluateCrmAccess, resolveSecurityIdentity } from '@/lib/server/crm-access';
+import { accessCookieFor, CRM_ACCESS_COOKIE, CrmAccessError, crmAccessEnabled, evaluateCrmAccess, resolveSecurityIdentity } from '@/lib/server/crm-access';
 import { clearCrmIdentityCache } from '@/lib/server/crm-identity-cache';
 import { publicUser } from '@/lib/server/crm-browser-data';
 import { getTodayEst } from '@/lib/utils/est-date';
@@ -31,7 +31,12 @@ export async function POST(request: NextRequest) {
     // Either path validates the JWT against Appwrite before it is stored.
     if (bootstrap === true) identity = await resolveSecurityIdentity(reader);
     else await new Account(createJwtClient(jwt)).get();
-  } catch {
+  } catch (error) {
+    // No answer (network failure or an Appwrite outage) is temporary, not a sign-out.
+    const code = error instanceof CrmAccessError ? error.status : (error as { code?: unknown })?.code;
+    if (error instanceof TypeError || (typeof code === 'number' && (code === 429 || code >= 500))) {
+      return NextResponse.json({ error: "Your session could not be checked right now. Please retry." }, { status: 503, headers: { 'Cache-Control': 'no-store' } });
+    }
     return NextResponse.json({ error: "Invalid session token" }, { status: 401 });
   }
 

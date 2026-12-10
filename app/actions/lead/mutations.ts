@@ -1,7 +1,7 @@
 'use server';
 import { logger } from "@/lib/utils/logger";
 import { createAdminClient } from "@/lib/server/appwrite";
-import { parseLeadDataSafely, getLeadAuditName, buildAuditChanges, getDuplicateValue } from "./sync-helpers";
+import { parseLeadDataSafely, getDuplicateValue } from "./sync-helpers";
 import { getAppwriteErrorMessage } from "@/lib/server/appwrite-errors";
 import { LeadActionError } from "@/lib/server/lead-errors";
 import { Lead, LeadData, LeadListFilters, UserRole, CreateLeadInput, Department } from "@/lib/types";
@@ -114,30 +114,6 @@ export async function restoreNotInterestedDuplicateLead(input: {
                 [...new Set(permissions)],
             );
     await markPriorNotInterestedRowsReopened(duplicateLeadId, actorId, databases, nowIso);
-    try {
-        await databases.createDocument(
-            DATABASE_ID,
-            "",
-            ID.unique(),
-            {
-                action: 'LEAD_UPDATE',
-                actorId,
-                actorName: actorName || 'System',
-                targetId: duplicateLeadId,
-                targetType: 'LEAD',
-                metadata: JSON.stringify({
-                    restoredFromStatus: existingLead.status,
-                    ownerId: nextOwnerId,
-                    assignedToId: nextAssignedToId,
-                    isClosed: false,
-                    closedAt: null,
-                }),
-                createdAt: nowIso,
-            }
-        );
-    } catch (error) {
-        logger.error('Failed to log restored not interested lead', error);
-    }
 
     if (nextAssignedToId && isValidId(nextAssignedToId) && nextAssignedToId !== actorId) {
         try {
@@ -333,26 +309,6 @@ export async function createLeadAction(ownerId: string, input: CreateLeadInput, 
         // For now, let's skip audit log or assume it works if env vars are same.
         // Actually, better to implement logging here using Admin Client to be safe.
 
-        try {
-            if (creatingUserName) {
-                 await databases.createDocument(
-                     DATABASE_ID,
-                     "",
-                     ID.unique(),
-                     {
-                        action: 'LEAD_CREATE',
-                        actorId: creatingUserId || finalOwnerId,
-                        actorName: creatingUserName || 'System',
-                        targetId: lead.$id,
-                        targetType: 'LEAD',
-                        metadata: JSON.stringify({ ...input.data, branchId: input.branchId ?? null }),
-                        createdAt: new Date().toISOString()
-                     }
-                 );
-            }
-        } catch (e) {
-            logger.error("Failed to log audit action", e);
-        }
 
         // Notification: lead_generation -> TL flow disabled per product
         // decision. Previously, when a lead_generation user created a lead
@@ -597,30 +553,6 @@ export async function updateLeadAction(leadId: string, data: Partial<LeadData>, 
             }
         }
 
-        if (actorName) {
-            try {
-                await databases.createDocument(
-                    DATABASE_ID,
-                    "",
-                    ID.unique(),
-                    {
-                        action: 'LEAD_UPDATE',
-                        actorId,
-                        actorName,
-                        targetId: leadId,
-                        targetType: 'LEAD',
-                        metadata: JSON.stringify({
-                            leadName: getLeadAuditName(updatedData),
-                            changes: buildAuditChanges(currentData, updatedData, data),
-                            ...data,
-                        }),
-                        createdAt: new Date().toISOString(),
-                    }
-                );
-            } catch (error) {
-                logger.error('Failed to log lead update action', error);
-            }
-        }
 
         return lead as unknown as Lead;
     } catch (error: unknown) {

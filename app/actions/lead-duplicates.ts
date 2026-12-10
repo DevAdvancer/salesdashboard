@@ -1,6 +1,6 @@
 "use server";
 
-import { Query, ID } from "node-appwrite";
+import { Query } from "node-appwrite";
 import { createAdminClient } from "@/lib/server/appwrite";
 import { assertAuthenticatedUserId } from "@/lib/server/current-user";
 import { COLLECTIONS, DATABASE_ID } from "@/lib/constants/appwrite";
@@ -16,58 +16,6 @@ const DUPLICATE_FIELD_LABELS: Record<DuplicateLeadField, string> = {
   phone: "phone",
   linkedinProfileUrl: "LinkedIn profile URL",
 };
-
-/** Returns how many DUPLICATE_ATTEMPT audit logs exist for the given existing lead ID */
-async function getDuplicateAttemptCount(
-  databases: any,
-  existingLeadId: string,
-): Promise<number> {
-  try {
-    const docs = await listAllDocuments<{ $id: string }>(({
-      databases,
-      databaseId: DATABASE_ID,
-      collectionId: "",
-      queries: [
-        Query.equal("action", "DUPLICATE_ATTEMPT"),
-        Query.equal("targetId", existingLeadId),
-        Query.orderAsc("$id"),
-      ],
-      pageLimit: 100,
-      maxPages: 50,
-    } as any));
-    return docs.length;
-  } catch {
-    return 0;
-  }
-}
-
-/** Logs a DUPLICATE_ATTEMPT entry to audit_logs */
-async function logDuplicateAttempt(
-  databases: any,
-  actorId: string,
-  actorName: string,
-  existingLeadId: string,
-  context: "create" | "update",
-): Promise<void> {
-  try {
-    await databases.createDocument(
-      DATABASE_ID,
-      "",
-      ID.unique(),
-      {
-        action: "DUPLICATE_ATTEMPT",
-        actorId,
-        actorName,
-        targetId: existingLeadId,
-        targetType: "LEAD",
-        metadata: JSON.stringify({ context }),
-        createdAt: new Date().toISOString(),
-      },
-    );
-  } catch (err) {
-    console.error("[lead-duplicates] Failed to log duplicate attempt:", err);
-  }
-}
 
 interface AdminAndTLUser {
   $id: string;
@@ -173,16 +121,9 @@ async function handleDuplicateNotifications(
   // We use the first (primary) existingLeadId for the count display
   const primaryExistingLeadId = input.duplicateWarnings[0]?.existingLeadId;
   if (primaryExistingLeadId) {
-    await logDuplicateAttempt(
-      databases,
-      input.actorId,
-      input.actorName,
-      primaryExistingLeadId,
-      input.context,
-    );
-    // Count is AFTER logging so it reflects the current attempt
-    const attemptCount =
-      (await getDuplicateAttemptCount(databases, primaryExistingLeadId)) + 0;
+    // Audit logging was retired (commit 3e15bf9b): no attempt rows exist, so the
+    // count was always 0 after a failing Appwrite call. Keep 0 without the call.
+    const attemptCount = 0;
 
     // ── Email via Microsoft Graph ──
     if (input.actorEmail) {

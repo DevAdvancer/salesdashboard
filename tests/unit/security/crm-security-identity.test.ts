@@ -138,3 +138,12 @@ describe('signed access cookie issued after one full check', () => {
     expect(accessCookieFor({ account: verified, session: { ...nativeSession(), factors: ['password'] }, user: { $id: 'person' } }, withCookie('jwt-c'))).toBeNull();
   });
 });
+
+it('reports an unreachable Appwrite as temporarily unavailable, not as a sign-out', async () => {
+  mockAccount.get.mockRejectedValueOnce(Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } }));
+  await expect(resolveSecurityIdentity(jar('network-blip'))).rejects.toMatchObject({ status: 503, code: 'APPWRITE_UNAVAILABLE' });
+  mockAccount.get.mockRejectedValueOnce(Object.assign(new Error('Service unavailable'), { code: 503 }));
+  await expect(resolveSecurityIdentity(jar('appwrite-down'))).rejects.toMatchObject({ status: 503 });
+  mockAccount.get.mockRejectedValueOnce(Object.assign(new Error('Unauthorized'), { code: 401 }));
+  await expect(resolveSecurityIdentity(jar('expired'))).rejects.toMatchObject({ status: 401 });
+});

@@ -79,3 +79,13 @@ describe('proxy matcher', () => {
     '/api/auth/appwrite-session', '/share/client', '/api/public/client-card', '/downloads/x.zip', '/notification.mp3'])(
     'skips self-authorizing or static path %s', path => expect(runs(path)).toBe(false));
 });
+
+it('serves a page shell without a pass when Appwrite is unreachable, but still redirects a signed-out page', async () => {
+  (assertCrmAccess as jest.Mock).mockRejectedValueOnce(new CrmAccessError(503, 'Your session could not be checked right now.', 'APPWRITE_UNAVAILABLE'));
+  expect(await proxy(request('/dashboard', 'GET'))).toMatchObject({ allowed: true });
+  expect(forwardedHeaders().get('x-crm-access-pass')).toBeNull();
+  (assertCrmAccess as jest.Mock).mockRejectedValueOnce(new CrmAccessError(401, 'Please sign in again.', 'UNAUTHENTICATED'));
+  expect(await proxy(request('/dashboard', 'GET'))).toMatchObject({ redirect: 'http://localhost:5000/login' });
+  (assertCrmAccess as jest.Mock).mockRejectedValueOnce(new CrmAccessError(503, 'Unavailable', 'APPWRITE_UNAVAILABLE'));
+  expect(await proxy(request('/api/leads/list', 'POST'))).toMatchObject({ options: { status: 503 } });
+});

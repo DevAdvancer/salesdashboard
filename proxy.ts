@@ -27,6 +27,10 @@ export async function proxy(request: NextRequest) {
         code: error instanceof CrmAccessError ? error.code : 'ACCESS_CHECK_UNAVAILABLE' },
       { status, headers: { 'Cache-Control': 'no-store' } }));
     }
+    // Appwrite could not be reached: this is not a sign-out. Serve the page shell
+    // without a pass; the in-page gate and every data handler still verify access,
+    // and the gate offers a retry instead of a sign-in screen.
+    if (status >= 500) return withoutAccessCookie(next());
     // The public sign-in page mounts the gate for an existing signed-in user.
     return withoutAccessCookie(NextResponse.redirect(new URL('/login', request.url)));
   }
