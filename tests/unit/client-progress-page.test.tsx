@@ -197,6 +197,9 @@ test('date filters use the custom calendar without submitting or fetching on ope
 test('only Admin sees link management and opening its preview does not publish anything', async () => {
   (useAuth as jest.Mock).mockReturnValue({ user: { $id: 'admin', role: 'admin', department: 'sales', isActive: true } });
   open(); await screen.findByText('Test Client');
+  const reports = screen.getByRole('link', { name: 'Reports' });
+  expect(reports).toHaveAttribute('href', '/client-progress-report');
+  expect(reports.closest('button')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'View' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Share client card' }));
   await screen.findByText('Share this client card');
