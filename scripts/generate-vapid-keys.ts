@@ -7,7 +7,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 
 const file = path.resolve(process.cwd(), '.env');
 const raw = fs.existsSync(file) ? fs.readFileSync(file) : Buffer.alloc(0);

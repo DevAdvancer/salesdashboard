@@ -22,7 +22,7 @@ const inFlightReads = createInFlightGroup();
 
 export function crmAccessEnabled() { return process.env.CRM_ACCESS_ENFORCEMENT === 'true'; }
 type CookieReader = { get: (name: string) => { value: string } | undefined };
-type NativeAccount = Models.User<Models.Preferences> & { impersonator?: boolean; impersonatorUserId?: string };
+type NativeAccount = Models.User<Models.Preferences> & { impersonator?: boolean | null; impersonatorUserId?: string | null };
 export type SecurityIdentity = { account: NativeAccount; session: Models.Session; user: User;
   operator?: { account: NativeAccount; user: User };
   /** Access decision the proxy made for this same request (see CRM_ACCESS_PASS_HEADER). */

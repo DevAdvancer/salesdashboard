@@ -15,8 +15,10 @@ import { excludeInactiveUserEmails } from '@/lib/server/active-email-recipients'
 import { renderCrmEmail } from '@/lib/utils/crm-email-template';
 import { CRM_PUBLIC_URL } from '@/lib/server/crm-url';
 
-dotenv.config({ path: path.resolve(process.cwd(), '.env.local') });
-dotenv.config({ path: path.resolve(process.cwd(), '.env') });
+// quiet: these files do not exist on Vercel, and each load printed an
+// "injected env (0)" line to the production logs on every server start.
+dotenv.config({ path: path.resolve(process.cwd(), '.env.local'), quiet: true });
+dotenv.config({ path: path.resolve(process.cwd(), '.env'), quiet: true });
 
 const TENANT_ID = process.env.NEXT_PUBLIC_AZURE_TENANT_ID!;
 const CLIENT_ID = process.env.NEXT_PUBLIC_AZURE_CLIENT_ID!;

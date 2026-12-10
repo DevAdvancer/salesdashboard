@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Query, type Databases } from 'node-appwrite';
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 import { COLLECTIONS, DATABASE_ID } from '@/lib/constants/appwrite';
 import { isAllowedPushEndpoint } from '@/lib/utils/web-push-endpoint';
 

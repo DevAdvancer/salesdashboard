@@ -15,7 +15,7 @@ beforeEach(() => {
     getDocument: jest.fn(async (_db, _col, id) => records.get(id)), deleteDocument: jest.fn(async (_db, _col, id) => records.delete(id)),
   });
   storage = {
-    createFile: jest.fn(async (_bucket, id, input) => { if (files.has(id)) throw { code: 409 }; files.set(id, Buffer.from(await input.arrayBuffer())); return { $id: id }; }),
+    createFile: jest.fn(async (_bucket, id, input) => { if (files.has(id)) throw { code: 409 }; files.set(id, Buffer.from(await input.slice(0, await input.size()))); /* node-appwrite InputFile */ return { $id: id }; }),
     getFileDownload: jest.fn(async (_bucket, id) => { if (!files.has(id)) throw { code: 404 }; return files.get(id); }),
     deleteFile: jest.fn(async (_bucket, id) => files.delete(id)),
   } as unknown as Storage;

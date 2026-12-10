@@ -1,6 +1,6 @@
 /** @jest-environment node */
 const mockSend = jest.fn();
-jest.mock('web-push', () => ({ __esModule: true, default: { setVapidDetails: jest.fn(), sendNotification: (...args: unknown[]) => mockSend(...args) } }));
+jest.mock('web-push', () => ({ __esModule: true, setVapidDetails: jest.fn(), sendNotification: (...args: unknown[]) => mockSend(...args) }));
 jest.mock('next/server', () => ({ after: () => { throw new Error('outside request'); } }));
 import { sendPushToUser } from '@/lib/server/web-push';
 

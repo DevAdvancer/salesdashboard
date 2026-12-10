@@ -14,13 +14,13 @@ export const STALE_LOCK_MS = 10 * 60_000;
 const leadFields = ['$id', 'data', '$updatedAt'];
 export class ProfileIndexRefreshError extends Error {}
 const entryId = (id: string) => `i_${createHash('sha256').update(id).digest('hex').slice(0, 32)}`;
-const wanted = (lead: Models.Document) => ({
+const wanted = (lead: Models.DefaultDocument) => ({
   id: entryId(lead.$id),
   data: { kind: 'lead-index', leadId: lead.$id, profileUrl: leadProfileUrl(lead.data) || '', [LEAD_PROFILE_KEY]: leadProfileIndexKey(lead.data) },
 });
 
-async function readMetadata(db: Databases, leads: Models.Document[]) {
-  const result: Models.Document[] = [];
+async function readMetadata(db: Databases, leads: Models.DefaultDocument[]) {
+  const result: Models.DefaultDocument[] = [];
   for (let offset = 0; offset < leads.length; offset += 100) {
     const page = await db.listDocuments(DATABASE_ID, COLLECTIONS.LINKEDIN_LEAD_REGISTRY, [
       Query.equal('$id', leads.slice(offset, offset + 100).map(lead => entryId(lead.$id))), Query.limit(100),
@@ -31,12 +31,12 @@ async function readMetadata(db: Databases, leads: Models.Document[]) {
   return result;
 }
 
-function neededWrites(leads: Models.Document[], existing: Map<string, Models.Document>) {
+function neededWrites(leads: Models.DefaultDocument[], existing: Map<string, Models.DefaultDocument>) {
   return leads.filter(lead => leadProfileUrl(lead.data)).map(wanted).filter(row =>
     Object.entries(row.data).some(([key, value]) => existing.get(row.id)?.[key] !== value));
 }
 
-async function writeMetadata(db: Databases, writes: ReturnType<typeof neededWrites>, existing: Map<string, Models.Document>) {
+async function writeMetadata(db: Databases, writes: ReturnType<typeof neededWrites>, existing: Map<string, Models.DefaultDocument>) {
   for (let offset = 0; offset < writes.length; offset += 5) {
     // Drain the whole group before releasing the maintenance lock on failure.
     const results = await Promise.allSettled(writes.slice(offset, offset + 5).map(row => existing.has(row.id)
@@ -48,7 +48,7 @@ async function writeMetadata(db: Databases, writes: ReturnType<typeof neededWrit
 }
 
 /** Advance only through a fully verified time window. Later changes stay in the lookup delta. */
-export async function refreshProfileIndexBatch(db: Databases, marker: Models.Document) {
+export async function refreshProfileIndexBatch(db: Databases, marker: Models.DefaultDocument) {
   const since = marker.profileUrl;
   if (marker.kind !== LEAD_PROFILE_CHECKPOINT || typeof since !== 'string' || !Number.isFinite(Date.parse(since))) {
     throw new ProfileIndexRefreshError('Invalid profile index checkpoint.');
@@ -77,7 +77,7 @@ export async function refreshProfileIndexBatch(db: Databases, marker: Models.Doc
     if (current.leadId !== 'ready' || current.profileUrl !== since) return { skipped: 'Checkpoint changed before refresh.' };
     if (!(Date.parse(lock.$createdAt) > Date.parse(since))) throw new ProfileIndexRefreshError('Invalid profile index refresh timestamp.');
 
-    const readWindow = (until: string, take: number) => listAllDocuments<Models.Document>({
+    const readWindow = (until: string, take: number) => listAllDocuments<Models.DefaultDocument>({
       databases: db, databaseId: DATABASE_ID, collectionId: COLLECTIONS.LEADS, requireComplete: true,
       pageLimit: Math.min(BATCH_SIZE + 1, take), take,
       queries: [sinceQuery, Query.lessThan('$updatedAt', until), Query.orderAsc('$updatedAt'), Query.orderAsc('$id'), Query.select(leadFields)],
@@ -117,18 +117,18 @@ export async function refreshProfileIndexBatch(db: Databases, marker: Models.Doc
 }
 
 /** `marker` is the checkpoint document when the caller just read it (skips a re-read). */
-export async function profileIndexPlan(db: Databases, marker?: Models.Document) {
-  let previous: Models.Document | null = marker ?? null;
+export async function profileIndexPlan(db: Databases, marker?: Models.DefaultDocument) {
+  let previous: Models.DefaultDocument | null = marker ?? null;
   if (!marker && typeof db.getDocument === 'function') {
-    try { previous = await db.getDocument(DATABASE_ID, COLLECTIONS.LINKEDIN_LEAD_REGISTRY, LEAD_PROFILE_CHECKPOINT); }
+    try { previous = await db.getDocument<Models.DefaultDocument>(DATABASE_ID, COLLECTIONS.LINKEDIN_LEAD_REGISTRY, LEAD_PROFILE_CHECKPOINT); }
     catch (error) { if ((error as { code?: number }).code !== 404) throw error; }
   }
   const since = previous?.leadId === 'ready' && Number.isFinite(Date.parse(previous.profileUrl)) ? String(previous.profileUrl) : null;
-  const readLeads = () => listAllDocuments<Models.Document>({ databases: db, databaseId: DATABASE_ID, collectionId: COLLECTIONS.LEADS,
+  const readLeads = () => listAllDocuments<Models.DefaultDocument>({ databases: db, databaseId: DATABASE_ID, collectionId: COLLECTIONS.LEADS,
     queries: [...(since ? [Query.greaterThanEqual('$updatedAt', since)] : []), Query.orderAsc('$id'), Query.select(leadFields)], pageLimit: 5000, requireComplete: true, maxDocuments: 100000 });
-  const readEntries = async (source: Models.Document[]) => {
+  const readEntries = async (source: Models.DefaultDocument[]) => {
     if (since) return readMetadata(db, source);
-    return listAllDocuments<Models.Document>({ databases: db, databaseId: DATABASE_ID,
+    return listAllDocuments<Models.DefaultDocument>({ databases: db, databaseId: DATABASE_ID,
     collectionId: COLLECTIONS.LINKEDIN_LEAD_REGISTRY, queries: [Query.equal('kind', 'lead-index'), Query.orderAsc('$id')],
     pageLimit: 5000, requireComplete: true, maxDocuments: 100000 });
   };
