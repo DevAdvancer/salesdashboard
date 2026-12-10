@@ -4,6 +4,10 @@ import { Client } from 'node-appwrite';
 // request handlers (checked against the live project), while undici 8 rejects
 // older handlers ("invalid onRequestStart method"), which would fail every call.
 import { Agent } from 'undici';
+import { installAppwriteDiagnostics } from '@/lib/server/appwrite-diagnostics';
+
+// Logs where slow Appwrite requests spend their time (see appwrite-diagnostics).
+installAppwriteDiagnostics();
 
 /** One connection pool for all Appwrite calls in this server instance.
  * Production logs showed reused (kept-alive) connections hanging 5-23 s while a
