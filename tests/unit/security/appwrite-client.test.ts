@@ -41,7 +41,7 @@ it('replaces an SDK default header instead of sending a second, differently case
 const dropped = () => Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
 describe('call', () => {
   beforeEach(() => mockSuperCall.mockReset());
-  it('retries a read once on a fresh URL after a dropped connection', async () => {
+  it('retries a read on a fresh URL after a dropped connection', async () => {
     mockSuperCall.mockImplementationOnce(async (_m: string, url: URL) => { url.searchParams.append('queries[0]', 'x'); throw dropped(); })
       .mockResolvedValueOnce({ ok: true });
     const url = new URL('https://appwrite.example/v1/databases/db/collections/c/documents');
@@ -62,15 +62,25 @@ describe('call', () => {
 describe('stalled reads', () => {
   beforeEach(() => mockSuperCall.mockReset());
   const timeout = () => Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
-  it('gives the first read attempt a time limit and retries a stall once without one', async () => {
+  it('gives reads two time-limited attempts, then a last one with no limit', async () => {
     const signals: unknown[] = [];
     mockSuperCall.mockImplementation(function (this: ServerAppwriteClient, method: string, url: URL) {
       signals.push(this.prepareRequest(method, url).options.signal);
-      return signals.length === 1 ? Promise.reject(timeout()) : Promise.resolve({ ok: true });
+      return signals.length < 3 ? Promise.reject(timeout()) : Promise.resolve({ ok: true });
     });
     await expect(new ServerAppwriteClient().call('get', new URL('https://appwrite.example/v1/account'), {}, {})).resolves.toEqual({ ok: true });
+    expect(signals).toHaveLength(3);
     expect(signals[0]).toBeInstanceOf(AbortSignal);
-    expect(signals[1]).toBeUndefined();
+    expect(signals[1]).toBeInstanceOf(AbortSignal);
+    expect(signals[2]).toBeUndefined();
+  });
+  it('stops after the second attempt succeeds, and gives up after the unlimited one fails', async () => {
+    let calls = 0;
+    mockSuperCall.mockImplementation(() => (++calls === 1 ? Promise.reject(timeout()) : Promise.resolve({ ok: calls })));
+    await expect(new ServerAppwriteClient().call('get', new URL('https://appwrite.example/v1/account'), {}, {})).resolves.toEqual({ ok: 2 });
+    mockSuperCall.mockReset().mockRejectedValue(dropped());
+    await expect(new ServerAppwriteClient().call('get', new URL('https://appwrite.example/v1/account'), {}, {})).rejects.toThrow('fetch failed');
+    expect(mockSuperCall).toHaveBeenCalledTimes(3);
   });
   it('gives writes no time limit and never retries them', async () => {
     const signals: unknown[] = [];

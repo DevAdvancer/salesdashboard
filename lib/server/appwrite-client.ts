@@ -9,12 +9,11 @@ import { installAppwriteDiagnostics } from '@/lib/server/appwrite-diagnostics';
 // Logs where slow Appwrite requests spend their time (see appwrite-diagnostics).
 installAppwriteDiagnostics();
 
-/** One connection pool for all Appwrite calls in this server instance.
- * Production logs showed reused (kept-alive) connections hanging 5-23 s while a
- * new connection answered in ~0.3 s, so idle connections are closed after 1 s
- * instead of being parked for reuse. A reconnect in the same region costs ~15 ms.
- * Bursts (a page's parallel reads) still share open connections. */
-const appwriteAgent = new Agent({ keepAliveTimeout: 1_000, keepAliveMaxTimeout: 1_000, connect: { timeout: 5_000 } });
+/** One connection pool for all Appwrite calls in this server instance, with
+ * undici's normal keep-alive so requests reuse open connections and skip a TLS
+ * handshake. (Closing idle connections after 1 s did not reduce the Dec 10
+ * stalls; Appwrite support traced those to the network path to their CDN.) */
+const appwriteAgent = new Agent({ connect: { timeout: 5_000 } });
 
 /** Every Appwrite request uses the shared pool above (the SDK only sets its own
  * dispatcher for self-signed endpoints). Headers/credentials stay on each
@@ -41,26 +40,33 @@ export class ServerAppwriteClient extends Client {
   }
   /** Set only while super.call runs its synchronous prepareRequest (see call). */
   private attemptSignal: AbortSignal | null = null;
-  /** Reads (GET) get one retry when the connection was dropped (ECONNRESET and
-   * similar) or the first attempt stalls past READ_STALL_MS. Production showed
-   * reads either finishing within ~2 s or hanging 5-23 s, which points to stalled
-   * connections; a second attempt starts on another connection and has no time
-   * limit, so a genuinely slow read still completes. Writes are never retried.
-   * Calls slower than SLOW_CALL_MS are logged with method and path only. */
+  /** Reads (GET) are retried when an attempt stalls past its limit in
+   * READ_ATTEMPT_LIMITS_MS or the connection drops (ECONNRESET and similar), as
+   * Appwrite support advised: a healthy read from sin1 finishes well under a
+   * second, so ~2 s per attempt turns most network stalls into a ~2 s delay. The
+   * last attempt has no time limit, so a genuinely slow read (a large report page)
+   * still completes. Writes are never retried: a stalled write may already have
+   * been applied. Calls slower than SLOW_CALL_MS are logged with method and path. */
   override async call(...args: Parameters<Client['call']>) {
     const [method, url, ...rest] = args;
     const isRead = String(method).toUpperCase() === 'GET';
-    // prepareRequest appends GET params to the URL object it is given, so a retry
-    // must start from an untouched copy.
+    // prepareRequest appends GET params to the URL object it is given, so each
+    // attempt must start from an untouched copy.
     const original = String(url);
     const started = Date.now();
+    const limits = isRead ? READ_ATTEMPT_LIMITS_MS : [null];
     try {
-      return await this.attempt(isRead ? AbortSignal.timeout(READ_STALL_MS) : null, () => super.call(method, new URL(original), ...rest));
-    } catch (error) {
-      const stalled = isStall(error);
-      if (!isRead || !(stalled || isDroppedConnection(error))) throw error;
-      console.warn('[appwrite] Retrying a read', { reason: stalled ? 'stalled' : 'dropped connection', path: safePath(url), afterMs: Date.now() - started });
-      return await super.call(method, new URL(original), ...rest);
+      for (let attempt = 0; ; attempt++) {
+        const limit = limits[attempt] ?? null;
+        try {
+          return await this.attempt(limit ? AbortSignal.timeout(limit) : null, () => super.call(method, new URL(original), ...rest));
+        } catch (error) {
+          const stalled = isStall(error);
+          if (!isRead || attempt >= limits.length - 1 || !(stalled || isDroppedConnection(error))) throw error;
+          console.warn('[appwrite] Retrying a read', { reason: stalled ? 'stalled' : 'dropped connection', attempt: attempt + 1,
+            path: safePath(url), afterMs: Date.now() - started });
+        }
+      }
     } finally {
       const ms = Date.now() - started;
       if (ms >= SLOW_CALL_MS) console.warn('[appwrite] Slow call', { method: String(method).toUpperCase(), path: safePath(url), ms });
@@ -75,8 +81,8 @@ export class ServerAppwriteClient extends Client {
 }
 
 const SLOW_CALL_MS = 3_000;
-/** Normal reads finished within ~2 s in production; stalls ran 5-23 s. */
-const READ_STALL_MS = 5_000;
+/** Per-attempt limits for reads: two 2 s attempts, then one with no limit. */
+const READ_ATTEMPT_LIMITS_MS: ReadonlyArray<number | null> = [2_000, 2_000, null];
 
 /** The first-attempt timeout fired (not a caller abort or an Appwrite error). */
 function isStall(error: unknown) {
