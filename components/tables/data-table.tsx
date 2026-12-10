@@ -5,15 +5,21 @@ import { CrmSelect } from '@/components/ui/crm-select';
 import * as React from "react";
 import {
   type ColumnDef,
+  type ColumnVisibilityState,
   type OnChangeFn,
+  type RowData,
   type SortingState,
   type Table,
-  type VisibilityState,
+  columnSizingFeature,
+  columnVisibilityFeature,
+  createPaginatedRowModel,
+  createSortedRowModel,
   flexRender,
-  getCoreRowModel,
-  getPaginationRowModel,
-  getSortedRowModel,
-  useReactTable,
+  rowPaginationFeature,
+  rowSortingFeature,
+  sortFns,
+  tableFeatures,
+  useTable,
 } from "@tanstack/react-table";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -24,8 +30,26 @@ import {
   ChevronsRight,
 } from "lucide-react";
 
-export interface DataTableProps<T> {
-  columns: ColumnDef<T, any>[];
+/**
+ * TanStack Table v9 registers only the features a table uses. These match what
+ * v8 provided to this wrapper: sorting (with every built-in sort function, so
+ * `sortingFn: 'auto'` behaves as before), column visibility, client or manual
+ * pagination, and default column sizes (header widths).
+ */
+const features = tableFeatures({
+  columnSizingFeature,
+  columnVisibilityFeature,
+  rowSortingFeature,
+  rowPaginationFeature,
+  sortedRowModel: createSortedRowModel(),
+  paginatedRowModel: createPaginatedRowModel(),
+  sortFns,
+});
+type Features = typeof features;
+type VisibilityState = ColumnVisibilityState;
+
+export interface DataTableProps<T extends RowData> {
+  columns: ColumnDef<Features, T, any>[];
   data: T[];
 
   /**
@@ -51,7 +75,7 @@ export interface DataTableProps<T> {
   onGlobalFilterChange?: OnChangeFn<string>;
 
   /** Render slot for a toolbar (e.g. column toggles, filters). */
-  renderToolbar?: (table: Table<T>) => React.ReactNode;
+  renderToolbar?: (table: Table<Features, T>) => React.ReactNode;
 
   /** Override the loading state. */
   isLoading?: boolean;
@@ -76,7 +100,7 @@ export interface DataTableProps<T> {
  * (over the full in-memory dataset — the default for this CRM) and
  * server-side pagination (when the parent owns page+pageSize).
  */
-export function DataTable<T>({
+export function DataTable<T extends RowData>({
   columns,
   data,
   manualPagination = false,
@@ -105,22 +129,20 @@ export function DataTable<T>({
   const setColumnVisibility: OnChangeFn<VisibilityState> =
     onColumnVisibilityChange ?? setInternalColumnVisibility;
 
-  const table = useReactTable({
+  const table = useTable({
+    features,
     data,
     columns,
     state: { sorting, columnVisibility },
     onSortingChange: setSorting,
     onColumnVisibilityChange: setColumnVisibility,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
     ...(manualPagination
       ? {
           manualPagination: true,
           pageCount: pageCount ?? -1,
         }
       : {
-          getPaginationRowModel: getPaginationRowModel(),
-          initialState: { pagination: { pageSize } },
+          initialState: { pagination: { pageIndex: 0, pageSize } },
         }),
   });
 
@@ -232,22 +254,22 @@ export function DataTable<T>({
   );
 }
 
-interface DataTablePaginationProps<T> {
-  table: Table<T>;
+interface DataTablePaginationProps<T extends RowData> {
+  table: Table<Features, T>;
   manualPagination: boolean;
   pageSizeOptions: number[];
 }
 
-function DataTablePagination<T>({
+function DataTablePagination<T extends RowData>({
   table,
   manualPagination,
   pageSizeOptions,
 }: DataTablePaginationProps<T>) {
-  const pageIndex = table.getState().pagination.pageIndex;
-  const pageSize = table.getState().pagination.pageSize;
-  const totalRows = manualPagination
-    ? table.getFilteredRowModel().rows.length
-    : table.getFilteredRowModel().rows.length;
+  const pageIndex = table.store.state.pagination.pageIndex;
+  const pageSize = table.store.state.pagination.pageSize;
+  // No filtering is registered, so the sorted model holds every row (v8's
+  // filtered model was the same set here).
+  const totalRows = table.getSortedRowModel().rows.length;
   const pageCount = manualPagination
     ? table.getPageCount()
     : Math.max(1, Math.ceil(totalRows / pageSize));

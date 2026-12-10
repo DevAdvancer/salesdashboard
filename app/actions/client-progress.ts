@@ -171,7 +171,8 @@ async function updateClientProgress(input: unknown) {
       patch.finalSavedAt = current.finalSavedAt || new Date().toISOString();
     }
     if (typeof patch.salespersonId === 'string') Object.assign(patch, await salesperson(ctx, patch.salespersonId), { assignmentOverride: true });
-    const changes = Object.fromEntries(Object.entries(patch).filter(([key, value]) => current[key] !== value).map(([key, value]) => [key, { from: current[key], to: value }]));
+    const stored = current as unknown as Record<string, unknown>;
+    const changes = Object.fromEntries(Object.entries(patch).filter(([key, value]) => stored[key] !== value).map(([key, value]) => [key, { from: stored[key], to: value }]));
     if (!Object.keys(changes).length) return;
     await progressAudit(ctx.db, parsed.id, ctx.actor, 'UPDATE_ATTEMPT', changes);
     await ctx.db.updateDocument(DATABASE_ID, COLLECTIONS.CLIENT_PROGRESS, parsed.id, patch);

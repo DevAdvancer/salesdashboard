@@ -12,7 +12,7 @@ import { appwriteCacheKey } from '@/lib/server/appwrite-cache-key';
 
 // Only UI previews share scans. Every mutation still performs a fresh lookup
 // under the distributed profile lock, including when a preview reported no match.
-const previewScans = createBriefReadCache<Models.Document[]>(60_000, 2);
+const previewScans = createBriefReadCache<Models.DefaultDocument[]>(60_000, 2);
 export function invalidateLinkedinLeadPreviews() { previewScans.clear(); }
 type LookupOptions = { preview?: boolean };
 
@@ -25,7 +25,7 @@ export const profileDocumentId = (url: string, kind: 'profile' | 'lock' = 'profi
 export const isNotFound = (error: unknown) => (error as { code?: number })?.code === 404;
 export class LinkedinLeadProtectionError extends Error {}
 
-export async function findLeadsForLinkedinProfile(databases: Database, targetUrl: string, options: LookupOptions = {}): Promise<Models.Document[]> {
+export async function findLeadsForLinkedinProfile(databases: Database, targetUrl: string, options: LookupOptions = {}): Promise<Models.DefaultDocument[]> {
   const url = leadProfileUrl({ linkedinProfileUrl: targetUrl });
   if (!url) throw new Error('Enter a valid public LinkedIn profile URL.');
   const reads = databases.uncachedReads || databases;
@@ -51,7 +51,7 @@ export async function findLeadsForLinkedinProfile(databases: Database, targetUrl
   const scan = () => {
     // Do not inherit the SDK wrapper's two-hour cache when the preview expires.
     if (!databases.uncachedReads) databases.clearReadCacheForCollection?.(COLLECTIONS.LEADS);
-    return listAllDocuments<Models.Document>({ databases: reads, databaseId: DATABASE_ID,
+    return listAllDocuments<Models.DefaultDocument>({ databases: reads, databaseId: DATABASE_ID,
     collectionId: COLLECTIONS.LEADS, queries: [Query.orderAsc('$id'),
       Query.select(['$id', 'data', 'status', 'ownerId', 'assignedToId', '$updatedAt'])],
     pageLimit: 5000, maxPages: 1000, maxDocuments: 100000, requireComplete: true });
@@ -95,7 +95,7 @@ export async function withLinkedinProfileLock<T>(databases: Database, url: strin
   finally { await databases.deleteDocument(DATABASE_ID, COLLECTIONS.LINKEDIN_LEAD_REGISTRY, id); }
 }
 
-export async function saveLeadProfileRegistry(databases: Database, lead: Models.Document) {
+export async function saveLeadProfileRegistry(databases: Database, lead: Models.DefaultDocument) {
   const profileUrl = leadProfileUrl(lead.data);
   if (!profileUrl) return;
   const id = profileDocumentId(profileUrl);

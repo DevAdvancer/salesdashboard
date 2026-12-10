@@ -39,7 +39,7 @@ async function readCheckpoint(db: Reads): Promise<string | null> {
 }
 
 async function readRecentLeads(db: Reads, since: string) {
-  const rows: Models.Document[] = [];
+  const rows: Models.DefaultDocument[] = [];
   let after: string | undefined;
   for (;;) {
     // Fetch one overflow row without reading the rest of an unexpectedly large backlog.
@@ -78,7 +78,7 @@ function readPreviewDelta(db: Reads, checkpoint: string, key: string) {
 
 /** Include every lead changed since the verified checkpoint. Only concurrent previews
  * can share a delta read. Writes always read fresh under their profile lock. */
-export async function indexedProfileCandidates(db: Reads, url: string, { preview = false } = {}): Promise<Models.Document[] | null> {
+export async function indexedProfileCandidates(db: Reads, url: string, { preview = false } = {}): Promise<Models.DefaultDocument[] | null> {
   const scope = appwriteCacheKey('profile-index-preview', DATABASE_ID, COLLECTIONS.LEADS, COLLECTIONS.LINKEDIN_LEAD_REGISTRY);
   try {
     const checkpoint = await readCheckpoint(db);
