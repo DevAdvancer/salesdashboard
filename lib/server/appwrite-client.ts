@@ -1,8 +1,16 @@
 import { Client } from 'node-appwrite';
+import { Agent } from 'undici';
+
+/** One connection pool for all Appwrite calls in this server instance.
+ * Production logs showed reused (kept-alive) connections hanging 5-23 s while a
+ * new connection answered in ~0.3 s, so idle connections are closed after 1 s
+ * instead of being parked for reuse. A reconnect in the same region costs ~15 ms.
+ * Bursts (a page's parallel reads) still share open connections. */
+const appwriteAgent = new Agent({ keepAliveTimeout: 1_000, keepAliveMaxTimeout: 1_000, connect: { timeout: 5_000 } });
 
 /** The installed SDK allocates a new HTTP dispatcher for every call. On Node's
- * native fetch, omit that override so connections use the native shared pool.
- * Headers/credentials stay on each Client/request; no response or auth is cached. */
+ * native fetch, use the shared Appwrite pool above instead. Headers/credentials
+ * stay on each Client/request; no response or auth is cached. */
 export class ServerAppwriteClient extends Client {
   /** The SDK stores added headers in lowercase beside its mixed-case defaults, so
    * both were sent and Appwrite kept the default 1.6.0 response format (which has
@@ -16,7 +24,7 @@ export class ServerAppwriteClient extends Client {
     const prepared = super.prepareRequest(...args);
     if (!this.config.selfSigned && typeof globalThis.fetch === 'function') {
       const options = prepared.options as RequestInit & { dispatcher?: unknown; agent?: unknown };
-      delete options.dispatcher;
+      options.dispatcher = appwriteAgent;
       delete options.agent;
     }
     // Explicit self-signed configurations retain the SDK's TLS transport.

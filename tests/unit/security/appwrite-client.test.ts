@@ -8,13 +8,16 @@ jest.mock('node-appwrite', () => ({ Client: class {
     return { uri: url.toString(), options: { method, headers: { ...this.headers }, dispatcher: { sdk: true }, agent: { sdk: true } } };
   }
 } }));
+import { Agent } from 'undici';
 import { ServerAppwriteClient } from '@/lib/server/appwrite-client';
 
-it('uses the native connection pool while keeping credentials on each fresh request', () => {
+it('uses one shared Appwrite pool while keeping credentials on each fresh request', () => {
   const one = new ServerAppwriteClient(); const two = new ServerAppwriteClient();
   one.headers = { 'X-Appwrite-JWT': 'session-one' }; two.headers = { 'X-Appwrite-JWT': 'session-two' };
   const request = one.prepareRequest('GET', new URL('https://appwrite.example/v1/account'));
-  expect(request.options).not.toHaveProperty('dispatcher');
+  // One shared, short keep-alive Appwrite pool instead of the SDK's per-call dispatcher.
+  expect(request.options.dispatcher).toBeInstanceOf(Agent);
+  expect(request.options.dispatcher).toBe(two.prepareRequest('GET', new URL('https://appwrite.example/v1/account')).options.dispatcher);
   expect(request.options).not.toHaveProperty('agent');
   expect(request.options.headers).toEqual({ 'X-Appwrite-JWT': 'session-one' });
   expect(two.prepareRequest('GET', new URL('https://appwrite.example/v1/account')).options.headers)
@@ -24,7 +27,7 @@ it('uses the native connection pool while keeping credentials on each fresh requ
 
 it('preserves explicit self-signed transport configuration', () => {
   const client = new ServerAppwriteClient(); client.config.selfSigned = true;
-  expect(client.prepareRequest('GET', new URL('https://appwrite.example/v1/account')).options).toHaveProperty('dispatcher');
+  expect(client.prepareRequest('GET', new URL('https://appwrite.example/v1/account')).options.dispatcher).toEqual({ sdk: true });
 });
 
 it('replaces an SDK default header instead of sending a second, differently cased copy', () => {
