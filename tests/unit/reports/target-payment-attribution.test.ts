@@ -79,3 +79,20 @@ test('shows Admin and Monitor contributions and raises both report totals withou
   expect(entries.filter(entry => entry.primary)).toHaveLength(1);
   expect(entries.filter(entry => entry.primary).reduce((sum, entry) => sum + entry.agent.achieved, 0)).toBe(50);
 });
+
+test('only the fully paid registration receipt earns a closure while both types retain their revenue', () => {
+  const onRegistration = jest.fn();
+  const receipt = { ...paid('agent', 199), status: 'fully_paid' };
+  const args = { lead, from, to, contributorIds, followups: [], onRegistration };
+  const cp = { ...payment([receipt]), status: 'fully_paid' };
+  expect(targetUpfrontAmounts({ ...args, payment: cp }).get('agent')).toBe(199);
+  expect(onRegistration).not.toHaveBeenCalled();
+  const registration = { ...cp, paymentPlan: JSON.stringify({ paymentType: 'registration', upfrontAmount: 199 }) };
+  targetUpfrontAmounts({ ...args, payment: registration, from: '2026-10-11' });
+  targetUpfrontAmounts({ ...args, payment: { ...registration, status: 'refunded' } });
+  expect(onRegistration).not.toHaveBeenCalled();
+  const updates = JSON.stringify([{ ...receipt, sourceFollowupId: 'mirror' }, receipt]);
+  expect(targetUpfrontAmounts({ ...args, payment: { ...registration, updates } }).get('agent')).toBe(199);
+  expect(onRegistration).toHaveBeenCalledTimes(1);
+  expect(onRegistration).toHaveBeenCalledWith('agent', 199);
+});

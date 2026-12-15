@@ -18,7 +18,7 @@ export function ClientPaymentTimelineCard({ paymentRecord }: ClientPaymentTimeli
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Payment History</CardTitle>
+        <CardTitle>Payment History{paymentRecord.paymentPlan.paymentType === 'registration' && ' · Registration (Fully Paid)'}</CardTitle>
       </CardHeader>
       <CardContent>
         {entries.length === 0 ? (

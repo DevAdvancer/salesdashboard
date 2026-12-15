@@ -167,6 +167,7 @@ export default function PreviousFollowupsPaymentsPage() {
     amount: number;
     date: string;
     remark?: string | null;
+    registration?: boolean;
     status?: PaymentStatus;
     hasPaymentRecord?: boolean;
     creditedAgentId?: string | null;
@@ -190,7 +191,7 @@ export default function PreviousFollowupsPaymentsPage() {
           date: payment.date,
           remark: payment.remark,
           creditedAgentId: payment.creditedAgentId,
-          status: payment.status === 'refunded' ? 'refunded' : 'paid',
+          status: payment.status === 'refunded' ? 'refunded' : payment.registration ? 'registration' : 'paid',
         });
         toast({
           title: "Payment updated",
@@ -207,7 +208,7 @@ export default function PreviousFollowupsPaymentsPage() {
           date: payment.date,
           remark: payment.remark,
           creditedAgentId: payment.creditedAgentId,
-          status: payment.status === 'refunded' ? 'refunded' : 'paid',
+          status: payment.status === 'refunded' ? 'refunded' : payment.registration ? 'registration' : 'paid',
         });
         toast({
           title: "Payment added",

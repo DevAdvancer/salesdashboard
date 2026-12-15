@@ -629,6 +629,7 @@ export interface HistoryEntry extends Lead {
 export type PaymentStatus = 'not_paid' | 'partially_paid' | 'fully_paid' | 'non_upfront' | 'refunded';
 
 export interface ClientPaymentPlan {
+  paymentType?: 'upfront' | 'non_upfront' | 'registration';
   percent: number;
   months: number;
   upfrontAmount: number;
@@ -850,7 +851,7 @@ export const FOLLOWUPS_PAYMENT_COMPANIES: FollowupsPaymentCompany[] = [
   'Vizva INC',
 ];
 
-export type FollowupsPaymentStatus = 'paid' | 'refunded';
+export type FollowupsPaymentStatus = 'registration' | 'paid' | 'refunded';
 
 export interface PreviousFollowupsPayment {
   $id: string;

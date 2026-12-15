@@ -126,5 +126,6 @@ export function getPaymentCycleAttribution(payment: Record<string, unknown>, lea
     assignedToId: plan.closure ? (plan.closure.assignedToId ?? undefined) : lead.assignedToId as string | undefined,
     closedAt: plan.closure?.closedAt ?? (isCurrent ? lead.closedAt : payment.createdAt) as string | undefined,
     isCurrent,
+    isRegistration: plan.paymentType === "registration",
   };
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { PaymentTypeSelect } from "@/components/client/payment-type-select";
 import { CrmSelect } from '@/components/ui/crm-select';
 
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -126,8 +127,10 @@ export function ClientPaymentCreateCard({
             <h3 className="font-semibold text-lg border-b pb-2">
               Payment Plan
             </h3>
-            {paymentPlanFields
-              .filter((f) => f.visible)
+            <PaymentTypeSelect value={paymentInitPlanValues.paymentType} disabled={paymentInitSaving}
+                onChange={type => handlePaymentInitPlanChange("paymentType", type)} />
+              {paymentPlanFields
+              .filter((f) => f.visible && !(f.key === "upfrontAmount" && paymentInitPlanValues.paymentType === "non_upfront"))
               .map((field) => {
                 const disabled =
                   paymentInitSaving ||
@@ -137,7 +140,7 @@ export function ClientPaymentCreateCard({
                     <label
                       htmlFor={field.key}
                       className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                      {field.label}
+                      {field.key === "upfrontAmount" && paymentInitPlanValues.paymentType === "registration" ? "Registration amount" : field.label}
                       {field.required && (
                         <span className="text-destructive ml-1">*</span>
                       )}

@@ -2,7 +2,7 @@ import type { User, ClientPaymentPlan } from '@/lib/types';
 import type { TargetReportResult } from '@/lib/utils/monthly-target-report';
 import { getPrimaryBranchId } from '@/lib/utils/user-branches';
 import { paymentReportingBranch } from '@/lib/utils/lead-closing-branch';
-import { paymentBusinessDate, targetUpfrontAmounts } from '@/lib/utils/target-payment-attribution';
+import { paymentsByLead, paymentBusinessDate, targetUpfrontAmounts } from '@/lib/utils/target-payment-attribution';
 import { followupPaymentRecipient } from '@/lib/utils/followup-payment-attribution';
 import { getFollowupsPaymentAmount } from '@/lib/utils/followups-payment-amount';
 
@@ -32,10 +32,12 @@ export function targetReportBranchSplits(input: {
     const plan = planOf(payment);
     return paymentReportingBranch(plan.closure, primary(plan.closure?.ownerId || lead.ownerId));
   };
+  const receiptsByLead = paymentsByLead(input.followups);
+  const cyclesByLead = paymentsByLead(input.payments);
   for (const payment of input.payments) {
     const lead = input.leads.get(String(payment.leadId)) || {};
     for (const [id, amount] of targetUpfrontAmounts({ payment, lead, from: input.from, to: input.to,
-      contributorIds: input.contributorIds, followups: input.followups })) {
+      contributorIds: input.contributorIds, followups: receiptsByLead.get(payment.leadId) ?? [] })) {
       if (!visible.has(id)) continue;
       add(primary(id), -amount);
       add(reportingBranch(payment, lead), amount);
@@ -47,7 +49,7 @@ export function targetReportBranchSplits(input: {
     const lead = input.leads.get(String(receipt.leadId));
     const id = followupPaymentRecipient(receipt, lead);
     if (!visible.has(id) || !lead) continue; // Independent payments retain the credited profile's primary branch.
-    const cycles = input.payments.filter(payment => payment.leadId === receipt.leadId);
+    const cycles = cyclesByLead.get(receipt.leadId) ?? [];
     const sourceCycle = cycles.find(payment => {
       try { return JSON.parse(String(payment.updates ?? payment.updatesJson ?? '[]')).some((update: { sourceFollowupId?: string }) => update.sourceFollowupId === receipt.$id); } catch { return false; }
     });

@@ -65,7 +65,7 @@ export function updateClientPersonalDetails(input: {
 export function listClientPaymentSummaries(input: {
   actorId: string;
   leadIds: string[];
-}): Promise<Array<{ leadId: string; status: PaymentStatus; personalDetails: Record<string, unknown> }>> {
+}): ReturnType<typeof listClientPaymentSummariesAction> {
   return cacheClientRead(
     "clientPayments:listSummaries",
     [input.actorId, [...input.leadIds].sort()],

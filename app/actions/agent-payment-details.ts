@@ -6,7 +6,7 @@ import { followupPaymentRecipient, isIndependentFollowup, UNASSIGNED_FOLLOWUP_PR
 import { followupsPaymentCategory } from '@/lib/utils/followups-payment-category';
 import { getFollowupsPaymentAmount } from "@/lib/utils/followups-payment-amount";
 import { listTargetReportContributors } from '@/lib/server/target-report-contributors';
-import { targetUpfrontAmounts } from '@/lib/utils/target-payment-attribution';
+import { paymentsByLead, targetUpfrontAmounts } from '@/lib/utils/target-payment-attribution';
 import { getTargetMonthBound } from "@/app/actions/target-month-bounds";
 
 import { Query } from "node-appwrite";
@@ -25,11 +25,13 @@ export interface AgentPaymentDetail {
   amount: number;
   leadId: string;
   /** "upfront" | "technical" | "followup" */
-  category: "upfront" | "technical" | "followup" | "bgc" | "other";
+  category: "registration" | "upfront" | "technical" | "followup" | "bgc" | "other";
 }
 
 export interface AgentPaymentDetailsResult {
   agentName: string;
+  registrations: AgentPaymentDetail[];
+  registrationTotal: number;
   upfront: AgentPaymentDetail[];
   technicalAndFollowups: AgentPaymentDetail[];
   bgc: AgentPaymentDetail[];
@@ -183,6 +185,7 @@ export async function getAgentPaymentDetailsAction(input: {
 
 
   // ── 3.  Followup payments ─────────────────────────────────────────────
+  const registrations: AgentPaymentDetail[] = [];
   const followupDetails: AgentPaymentDetail[] = [];
   const followupDocs = await listAllDocuments<Record<string, unknown>>({
     databases,
@@ -233,6 +236,10 @@ export async function getAgentPaymentDetailsAction(input: {
     if (!targetAgentId) continue;
     if (targetAgentId !== input.agentId) continue;
 
+    if (doc.status === 'registration' && amount > 0) {
+      registrations.push({ candidateName, amount, leadId, category: 'registration' });
+      continue;
+    }
     followupDetails.push({
       candidateName,
       amount,
@@ -278,13 +285,21 @@ export async function getAgentPaymentDetailsAction(input: {
     }
   }
 
+  const receiptsByLead = paymentsByLead(followupDocs);
   for (const cp of clientPayments) {
     const leadId = cp.leadId as string;
     const lead = cpLeadById.get(leadId) ?? {};
 
-    const totalForLead = targetUpfrontAmounts({ payment: cp, lead,
+    let registrationAmount = 0;
+    const amounts = targetUpfrontAmounts({ payment: cp, lead,
+      onRegistration(agentId, amount) {
+        if (agentId !== input.agentId) return;
+        registrationAmount = amount;
+        registrations.push({ candidateName: parseLeadName(lead), amount, leadId, category: 'registration' });
+      },
       from: leadsAndPaymentsFromIso, to: leadsAndPaymentsToIso, contributorIds,
-      followups: followupDocs }).get(input.agentId) ?? 0;
+      followups: receiptsByLead.get(leadId) ?? [] });
+    const totalForLead = (amounts.get(input.agentId) ?? 0) - registrationAmount;
     if (totalForLead !== 0) {
       upfrontDetails.push({ candidateName: parseLeadName(lead), amount: totalForLead, leadId, category: 'upfront' });
     }
@@ -343,18 +358,21 @@ export async function getAgentPaymentDetailsAction(input: {
   const bgc = followupDetails.filter(detail => detail.category === "bgc");
   const bgcTotal = bgc.reduce((sum, detail) => sum + detail.amount, 0);
   const technicalAndFollowups = [...techDetails, ...followupDetails.filter(detail => detail.category === "followup")];
+  const registrationTotal = registrations.reduce((sum, item) => sum + item.amount, 0);
   const upfrontTotal = upfrontDetails.reduce((s, d) => s + d.amount, 0);
   const technicalAndFollowupsTotal = technicalAndFollowups.reduce((s, d) => s + d.amount, 0);
 
   return {
     agentName,
+    registrations,
+    registrationTotal,
     upfront: upfrontDetails,
     technicalAndFollowups,
     bgc,
     bgcTotal,
     other,
     otherTotal,
-    totalAmount: upfrontTotal + technicalAndFollowupsTotal + bgcTotal + otherTotal,
+    totalAmount: registrationTotal + upfrontTotal + technicalAndFollowupsTotal + bgcTotal + otherTotal,
     upfrontTotal,
     technicalAndFollowupsTotal,
   };

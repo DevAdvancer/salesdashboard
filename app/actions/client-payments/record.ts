@@ -103,7 +103,16 @@ export async function upsertClientPaymentRecordAction(input: {
     const personalDetails = mergeLockedClientContactDetails(
       leadData, savedClientDetails, input.personalDetails ?? {},
     );
-    const status = input.initialStatus ?? (existing?.status as PaymentStatus) ?? "not_paid";
+    const type = input.paymentPlan.paymentType;
+    if (existing && (latestPlan.paymentType === 'registration' || type === 'registration')) {
+      if (latestPlan.paymentType === type && latestPlan.upfrontAmount === input.paymentPlan.upfrontAmount) return mapRecord(existing);
+      throw new Error('A saved payment cannot be converted to or from a registration.');
+    }
+    if (type === 'registration' && (!Number.isFinite(input.paymentPlan.upfrontAmount) || input.paymentPlan.upfrontAmount <= 0)) {
+      throw new Error('Enter a positive registration amount.');
+    }
+    if (type === 'non_upfront' && input.paymentPlan.upfrontAmount !== 0) throw new Error('Non-Upfront requires a zero upfront amount.');
+    const status = type === 'registration' ? 'fully_paid' : type === 'non_upfront' ? 'non_upfront' : input.initialStatus ?? (existing?.status as PaymentStatus) ?? "not_paid";
     const updates = existing ? parseJsonOr<ClientPaymentUpdate[]>(existing.updates ?? existing.updatesJson, []) : [];
     const shouldCreateInitialUpdate = updates.length === 0;
     const initialAmount = typeof input.paymentPlan?.upfrontAmount === "number" &&
@@ -205,6 +214,9 @@ export async function addClientPaymentUpdateAction(input: {
     throw new Error("Payment record not found");
     }
 
+    const plan = parseJsonOr<Partial<ClientPaymentPlan>>(existing.paymentPlan ?? existing.paymentPlanJson, {});
+    const registration = plan.paymentType === 'registration' || sourceFollowup?.status === 'registration';
+    const recordStatus = registration ? 'fully_paid' : input.status;
     const updates = parseJsonOr<ClientPaymentUpdate[]>(existing.updates ?? existing.updatesJson, []);
     const now = new Date().toISOString();
     const suppliedAmount = typeof input.amount === "number" && Number.isFinite(input.amount)
@@ -216,7 +228,7 @@ export async function addClientPaymentUpdateAction(input: {
       ? reconciledSourceTotal ?? updates.filter(u => u.sourceFollowupId === input.sourceFollowupId).reduce((sum, u) => sum + (u.amount ?? 0), 0)
       : 0;
     const sanitizedAmount = suppliedAmount === null ? null : suppliedAmount - previousSourceTotal;
-    if (input.sourceFollowupId && sanitizedAmount === 0 && existing.status === input.status) {
+    if (input.sourceFollowupId && sanitizedAmount === 0 && existing.status === recordStatus) {
       return { ...mapRecord(existing), updates: financialUpdates ?? updates };
     }
     const nextUpdates: ClientPaymentUpdate[] = [
@@ -224,7 +236,7 @@ export async function addClientPaymentUpdateAction(input: {
               id: crypto.randomUUID(),
               ...(input.sourceFollowupId ? { sourceFollowupId: input.sourceFollowupId } : {}),
               ...(paymentDate ? { paymentDate } : {}),
-              status: input.status,
+              status: input.status === 'refunded' ? 'refunded' : recordStatus,
               note: input.note ?? null,
               actorId: actor.$id,
               actorName: actor.name,
@@ -236,12 +248,12 @@ export async function addClientPaymentUpdateAction(input: {
     const { databases } = await createAdminClient();
     const doc = await databases.updateDocument(DATABASE_ID, COLLECTIONS.CLIENT_PAYMENTS, existing.$id, {
             updates: JSON.stringify(nextUpdates),
-            status: input.status,
+            status: recordStatus,
             updatedAt: now,
             updatedById: actor.$id,
             updatedByName: actor.name,
           });
-    const pendingAmount = typeof input.pendingAmount === "number" && Number.isFinite(input.pendingAmount)
+    const pendingAmount = !registration && typeof input.pendingAmount === "number" && Number.isFinite(input.pendingAmount)
               ? Math.max(0, Math.floor(input.pendingAmount))
               : 0;
     if (pendingAmount >= 0) {

@@ -1,5 +1,6 @@
 "use client";
 
+import { PaymentTypeSelect } from "@/components/client/payment-type-select";
 import { CrmSelect } from '@/components/ui/crm-select';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 
@@ -129,9 +130,12 @@ export function LeadCloseDialog({
                 </p>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {paymentPlanFields
+                <PaymentTypeSelect value={paymentPlanValues.paymentType} disabled={isSaving}
+                onChange={type => setPaymentPlanValues(prev => ({ ...prev, paymentType: type, ...(type === "non_upfront" ? { upfrontAmount: "0" } : {}) }))} />
+              {paymentPlanFields
                   .filter((field) => {
                     if (!field.visible) return false;
+                    if (field.key === "upfrontAmount" && paymentPlanValues.paymentType === "non_upfront") return false;
                     if (field.key === "paymentMonths" && paymentPlanValues.paymentPercent === "H1B Agreement") {
                       return false;
                     }
@@ -140,7 +144,7 @@ export function LeadCloseDialog({
                   .map((field) => (
                     <div key={field.id} className="space-y-2">
                       <Label htmlFor={field.key}>
-                        {field.label}
+                        {field.key === "upfrontAmount" && paymentPlanValues.paymentType === "registration" ? "Registration amount" : field.label}
                         {field.required && (
                           <span className="text-red-500 ml-1">*</span>
                         )}
@@ -201,8 +205,11 @@ export function LeadCloseDialog({
                   </Label>
                   <CrmSelect
                     id="initialPaymentStatus"
+                    disabled={paymentPlanValues.paymentType === "registration" || paymentPlanValues.paymentType === "non_upfront"}
                     className="flex h-10 w-full rounded-md border border-input bg-background pl-3 pr-8 py-2 text-sm text-foreground ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                     value={
+                      paymentPlanValues.paymentType === "registration" ? "fully_paid" :
+                      paymentPlanValues.paymentType === "non_upfront" ? "non_upfront" :
                       initialPaymentStatus ||
                       (Number(paymentPlanValues.upfrontAmount) > 0
                         ? "partially_paid"
@@ -211,6 +218,7 @@ export function LeadCloseDialog({
                     onChange={(e) =>
                       setInitialPaymentStatus(e.target.value)
                     }>
+                    {paymentPlanValues.paymentType === "non_upfront" && <option value="non_upfront">Non-Upfront</option>}
                     <option value="not_paid">Not Paid</option>
                     <option value="partially_paid">Partially Paid</option>
                     <option value="fully_paid">Fully Paid</option>

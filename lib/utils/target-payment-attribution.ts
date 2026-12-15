@@ -15,8 +15,20 @@ export function paymentBusinessDate(value: unknown): string {
   return Number.isNaN(date.getTime()) ? '' : getCurrentEasternIsoDate(date);
 }
 
+/** Index once per report instead of rescanning all receipts for each lead. */
+export function paymentsByLead(rows: Record<string, unknown>[]) {
+  const groups = new Map<unknown, Record<string, unknown>[]>();
+  for (const row of rows) {
+    const group = groups.get(row.leadId);
+    if (group) group.push(row);
+    else groups.set(row.leadId, [row]);
+  }
+  return groups;
+}
+
 /** The summary and drill-down read financial events, never the record's last edit. */
 export function targetUpfrontAmounts(input: {
+  onRegistration?: (agentId: string, amount: number) => void;
   payment: Record<string, unknown>; lead: Record<string, unknown>;
   from: string; to: string; contributorIds: Set<string>; followups: Record<string, unknown>[];
 }) {
@@ -45,13 +57,25 @@ export function targetUpfrontAmounts(input: {
     const date = paymentBusinessDate(update.paymentDate || update.createdAt);
     if (date && date >= from && date <= to &&
       (update.status === 'partially_paid' || update.status === 'fully_paid' || update.status === 'refunded')) {
-      add(targetPaymentRecipient(update.actorId, fallback, contributorIds), update.amount, update.status);
+      const recipient = targetPaymentRecipient(update.actorId, fallback, contributorIds);
+      add(recipient, update.amount, update.status);
+      // Updates are newest first. Only the original receipt earns a closure.
+      if (cycle.isRegistration && index === updates.length - 1 && update.status === 'fully_paid' &&
+          payment.status === 'fully_paid' && recipient && Number.isFinite(update.amount) && Number(update.amount) > 0) {
+        input.onRegistration?.(recipient, Number(update.amount));
+      }
     }
   }
   const created = paymentBusinessDate(payment.createdAt || payment.$createdAt);
   if (!updates.length && created && created >= from && created <= to &&
     (payment.status === 'partially_paid' || payment.status === 'fully_paid')) {
-    try { add(fallback, JSON.parse(String(payment.paymentPlan ?? payment.paymentPlanJson ?? '{}')).upfrontAmount); } catch { /* No plan amount. */ }
+    try {
+      const amount = JSON.parse(String(payment.paymentPlan ?? payment.paymentPlanJson ?? '{}')).upfrontAmount;
+      add(fallback, amount);
+      if (cycle.isRegistration && payment.status === 'fully_paid' && fallback && Number.isFinite(amount) && amount > 0) {
+        input.onRegistration?.(fallback, amount);
+      }
+    } catch { /* No plan amount. */ }
   }
   return totals;
 }

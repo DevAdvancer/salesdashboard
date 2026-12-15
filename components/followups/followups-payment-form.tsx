@@ -33,6 +33,7 @@ export interface FollowupsPaymentFormValues {
   amount: number;
   date: string;
   remark?: string | null;
+  registration?: boolean;
   status?: PaymentStatus;
   hasPaymentRecord?: boolean;
   creditedAgentId?: string | null;
@@ -70,6 +71,8 @@ export function FollowupsPaymentForm({
     payment?.candidateName || "",
   );
   const [amount, setAmount] = useState(payment ? Math.abs(payment.amount).toString() : "0");
+  const [registration, setRegistration] = useState(payment?.status === 'registration');
+  const isRegistration = registration && (mode === 'client' || mode === 'manual');
   const [isRefund, setIsRefund] = useState(payment ? payment.status === 'refunded' || payment.amount < 0 : false);
   const [date, setDate] = useState(payment?.date || getCurrentEasternIsoDate());
   const [remark, setRemark] = useState(payment?.remark || "");
@@ -245,7 +248,8 @@ export function FollowupsPaymentForm({
       amount: (parseFloat(amount) || 0) * (isRefund ? -1 : 1),
       date,
       remark: remark || null,
-      status: isRefund ? 'refunded' : status,
+      registration: isRegistration && !isRefund,
+      status: isRefund ? 'refunded' : isRegistration ? 'fully_paid' : status,
       hasPaymentRecord: mode === "client" && hasPaymentRecord,
       creditedAgentId: creditedAgentId === "none" ? null : (creditedAgentId || null),
     });
@@ -406,19 +410,21 @@ export function FollowupsPaymentForm({
         <div className="space-y-2">
           <label htmlFor="followup-payment-status" className="text-sm font-semibold text-foreground">Status</label>
           <Select
-            value={status}
+            value={isRegistration && !isRefund ? 'registration' : status}
             onValueChange={(value) => {
-              setStatus(value as PaymentStatus);
+              setRegistration(value === 'registration');
+              setStatus(value === 'registration' ? 'fully_paid' : value as PaymentStatus);
               setIsRefund(value === 'refunded');
             }}
             disabled={mode === 'client' && !selectedLeadId}
           >
             <SelectTrigger id="followup-payment-status">
-              {status === 'refunded' ? <span>Refunded</span> : <SelectValue placeholder="Select status" />}
+              {isRefund ? <span>Refunded</span> : <SelectValue placeholder="Select status" />}
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="not_paid">Not Paid</SelectItem>
               <SelectItem value="partially_paid">Partially Paid</SelectItem>
+               {(mode === 'manual' || mode === 'client') && <SelectItem value="registration">Registration · Fully Paid</SelectItem>}
               <SelectItem value="non_upfront">Non-Upfront</SelectItem>
               <SelectItem value="fully_paid">Fully Paid</SelectItem>
               <SelectItem value="refunded">Refunded</SelectItem>

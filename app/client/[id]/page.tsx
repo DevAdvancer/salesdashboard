@@ -218,7 +218,13 @@ function HistoryDetailContent() {
     const isH1B = paymentInitPlanValues.paymentPercent === "H1B Agreement";
     const percent = isH1B ? 0 : Number(paymentInitPlanValues.paymentPercent);
     const months = isH1B ? 0 : Number(paymentInitPlanValues.paymentMonths);
-    const upfrontAmount = Number(paymentInitPlanValues.upfrontAmount);
+    const paymentType = paymentInitPlanValues.paymentType === "registration" ? "registration"
+      : paymentInitPlanValues.paymentType === "non_upfront" ? "non_upfront" : "upfront";
+    const upfrontAmount = paymentType === "non_upfront" ? 0 : Number(paymentInitPlanValues.upfrontAmount);
+    if (paymentType === "registration" && !(upfrontAmount > 0)) {
+      toast({ title: "Enter a positive registration amount", variant: "destructive" });
+      return;
+    }
 
     if (
       !Number.isFinite(percent) ||
@@ -240,8 +246,8 @@ function HistoryDetailContent() {
         actorId: user.$id,
         leadId,
         personalDetails: paymentInitPersonalValues,
-        paymentPlan: { percent, months, upfrontAmount },
-        initialStatus: upfrontAmount > 0 ? "partially_paid" : "not_paid",
+        paymentPlan: { percent, months, upfrontAmount, paymentType },
+        initialStatus: paymentType === "registration" ? "fully_paid" : paymentType === "non_upfront" ? "non_upfront" : upfrontAmount > 0 ? "partially_paid" : "not_paid",
       });
       // Include earlier linked follow-ups when a payment record is initialized later.
       const history = await getClientPaymentRecord(user.$id, leadId).catch(() => null);

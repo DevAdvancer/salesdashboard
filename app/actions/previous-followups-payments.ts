@@ -79,7 +79,7 @@ function buildFollowupRepairPayload(doc: Record<string, unknown>): Record<string
     status:
       doc.status === "refunded" || Number(doc.amount) < 0
         ? "refunded"
-        : FOLLOWUPS_PAYMENT_STATUS,
+        : doc.status === 'registration' ? 'registration' : FOLLOWUPS_PAYMENT_STATUS,
     createdAt:
       typeof doc.createdAt === "string" && doc.createdAt.trim()
         ? doc.createdAt
@@ -286,7 +286,7 @@ function mapFollowupsDoc(doc: any): PreviousFollowupsPayment {
     amount: getFollowupsPaymentAmount(doc),
     date: doc.date,
     remark: doc.paymentRemark || doc.remark || null,
-    status: doc.status === 'refunded' || Number(doc.amount) < 0 ? 'refunded' : FOLLOWUPS_PAYMENT_STATUS,
+    status: doc.status === 'refunded' || Number(doc.amount) < 0 ? 'refunded' : doc.status === 'registration' ? 'registration' : FOLLOWUPS_PAYMENT_STATUS,
     createdAt: doc.createdAt,
     createdById: doc.createdById ?? null,
     creditedAgentId: doc.creditedAgentId ?? null,
@@ -327,7 +327,11 @@ export async function createPreviousFollowupsPaymentAction(input: {
   assertCanMutateFollowups(actor);
 
   const { databases } = await createAdminClient();
-  if (input.status && input.status !== 'paid' && input.status !== 'refunded') throw new Error('Invalid payment status');
+  if (input.status && input.status !== 'registration' && input.status !== 'paid' && input.status !== 'refunded') throw new Error('Invalid payment status');
+  if (input.status === 'registration' && (!(input.amount > 0) || (input.category && input.category !== 'followup') ||
+      (input.leadId && followupsPaymentCategory(input.leadId) !== 'followup'))) {
+    throw new Error('Registration requires a positive client payment.');
+  }
   if (input.category && input.category !== 'bgc' && input.category !== 'other' && input.category !== 'followup') throw new Error('Invalid category');
   if (!input.candidateName.trim() || !Number.isFinite(input.amount) || !/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new Error('Enter a candidate, valid amount and payment date');
   if (input.category === 'bgc' && input.leadId && !input.leadId.startsWith(BGC_FOLLOWUP_PREFIX)) throw new Error('BGC profiles must be independent of leads');
@@ -351,7 +355,7 @@ export async function createPreviousFollowupsPaymentAction(input: {
     candidateName: input.candidateName.trim(),
     amount: getStoredFollowupsPaymentAmount(input.amount),
     date: input.date,
-    status: input.status === 'refunded' || Number(input.amount) < 0 ? 'refunded' : FOLLOWUPS_PAYMENT_STATUS,
+    status: input.status === 'refunded' || Number(input.amount) < 0 ? 'refunded' : input.status === 'registration' ? 'registration' : FOLLOWUPS_PAYMENT_STATUS,
     createdAt: new Date().toISOString(),
     createdById: actor.$id,
     createdByName: actor.name,
@@ -410,7 +414,7 @@ export async function updatePreviousFollowupsPaymentAction(input: {
   const { databases } = await createAdminClient();
 
   const existing = await databases.getDocument(DATABASE_ID, COLLECTIONS.PREVIOUS_FOLLOWUPS_PAYMENTS, input.paymentId);
-  if (input.status && input.status !== 'paid' && input.status !== 'refunded') throw new Error('Invalid payment status');
+  if (input.status && input.status !== 'registration' && input.status !== 'paid' && input.status !== 'refunded') throw new Error('Invalid payment status');
 
   if (input.creditedAgentId && input.creditedAgentId !== existing.creditedAgentId &&
     !(await getCreditableAgentsAction(actor.$id)).some(agent => agent.id === input.creditedAgentId)) {
@@ -439,8 +443,12 @@ export async function updatePreviousFollowupsPaymentAction(input: {
   if (input.creditedAgentId !== undefined) payload.creditedAgentId = input.creditedAgentId || existing.creditedAgentId || null;
   payload.status = input.status ?? (
     Number(input.amount ?? existing.amount) < 0 || existing.status === 'refunded'
-      ? 'refunded' : FOLLOWUPS_PAYMENT_STATUS
+      ? 'refunded' : existing.status === 'registration' ? 'registration' : FOLLOWUPS_PAYMENT_STATUS
   );
+  if (payload.status === 'registration' && (!(Number(input.amount ?? existing.amount) > 0) ||
+      followupsPaymentCategory(input.leadId || existing.leadId) !== 'followup')) {
+    throw new Error('Registration requires a positive client payment.');
+  }
   payload.amount = getStoredFollowupsPaymentAmount(Number(input.amount ?? existing.amount));
 
   const doc = await updateFollowupsDocumentWithFallback(

@@ -26,18 +26,18 @@ export function TargetEmailSender({ enabled }: { enabled: boolean }) {
   const [status, setStatus] = useState<Record<string, RowStatus>>({});
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [selection, setSelection] = useState<Recipient | 'all' | null>(null);
+  const [individual, setIndividual] = useState(false);
   const [countdown, setCountdown] = useState(0);
   const stopRef = useRef(false);
+
+  const busy = sending || loading;
+  const recipientCount = people?.length;
 
   const key = (person: Recipient) => `${person.targetId}:${person.userId}`;
   const sent = Object.values(status).filter(value => value === 'sent').length;
   const failed = Object.values(status).filter(value => value === 'failed').length;
   const pendingCount = (people ?? []).filter(person => status[key(person)] !== 'sent').length;
-  const monthLabel = /^\d{4}-\d{2}$/.test(monthKey)
-    ? new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${monthKey}-01T12:00:00Z`))
-    : monthKey;
-
   const load = async () => {
     setLoading(true);
     try {
@@ -50,12 +50,16 @@ export function TargetEmailSender({ enabled }: { enabled: boolean }) {
     }
   };
 
-  const sendAll = async () => {
-    if (!people?.length) return;
-    setConfirmOpen(false);
+  const sendSelected = async () => {
+    if (!people?.length || !selection || busy) return;
+    const single = selection !== 'all';
+    const pending = selection === 'all'
+      ? people.filter(person => status[key(person)] !== 'sent')
+      : [selection];
+    setSelection(null);
+    setIndividual(single);
     setSending(true);
     stopRef.current = false;
-    const pending = people.filter(person => status[key(person)] !== 'sent');
     for (const [index, person] of pending.entries()) {
       if (index > 0) {
         for (let left = GAP_SECONDS; left > 0 && !stopRef.current; left--) {
@@ -72,9 +76,19 @@ export function TargetEmailSender({ enabled }: { enabled: boolean }) {
       } catch {
         ok = false;
       }
-      setStatus(current => ({ ...current, [key(person)]: ok ? 'sent' : 'failed' }));
+      // A failed resend must not put an already delivered recipient back in the bulk queue.
+      const previouslySent = status[key(person)] === 'sent';
+      setStatus(current => ({ ...current, [key(person)]: ok || previouslySent ? 'sent' : 'failed' }));
+      if (single) {
+        toast({
+          title: ok ? 'Target email sent' : previouslySent ? 'Resend failed' : 'Target email failed',
+          description: person.email,
+          variant: ok ? 'default' : 'destructive',
+        });
+      }
     }
     setCountdown(0);
+    setIndividual(false);
     setSending(false);
   };
 
@@ -85,20 +99,20 @@ export function TargetEmailSender({ enabled }: { enabled: boolean }) {
       <CardHeader>
         <CardTitle>Send target emails</CardTitle>
         <CardDescription>
-          Sends every Sales person with a target their own separate email, one at a time, with a {GAP_SECONDS}-second gap between emails. Keep this page open until it finishes. Team leads also see their team&apos;s total. No CC.
+          Send a monthly target to one person or email everyone individually, {GAP_SECONDS} seconds apart.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <Label htmlFor="target-email-month">Month</Label>
-            <Input id="target-email-month" type="month" value={monthKey} disabled={sending}
+            <Input id="target-email-month" type="month" value={monthKey} disabled={busy}
               onChange={event => { setMonthKey(event.target.value); setPeople(null); setStatus({}); }} />
           </div>
-          <Button variant="outline" onClick={load} loading={loading} disabled={sending || !monthKey}>Load people</Button>
-          {people && people.length > 0 && (sending
+          <Button variant="outline" onClick={load} loading={loading} disabled={busy || !monthKey}>Load people</Button>
+          {recipientCount ? (sending && !individual
             ? <Button variant="destructive" onClick={() => { stopRef.current = true; }}>{countdown > 0 ? 'Stop' : 'Stop after this email'}</Button>
-            : <Button onClick={() => setConfirmOpen(true)} disabled={sent === people.length}>{sent || failed ? 'Send remaining' : 'Send emails'}</Button>)}
+            : <Button onClick={() => setSelection('all')} disabled={busy || pendingCount === 0}>{sent || failed ? 'Send remaining' : 'Send to all'}</Button>) : null}
         </div>
 
         {people && (
@@ -108,46 +122,88 @@ export function TargetEmailSender({ enabled }: { enabled: boolean }) {
           </p>
         )}
 
-        {people && people.length > 0 && (
+        {recipientCount ? (
           <div className="max-h-80 overflow-auto rounded-md border">
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-muted text-left">
-                <tr><th className="p-2">Name</th><th className="p-2">Target</th><th className="p-2">Team</th><th className="p-2">Status</th></tr>
+                <tr><th className="p-2">Name</th><th className="p-2">Target</th><th className="p-2">Team</th><th className="p-2">Status</th><th className="p-2 text-right">Action</th></tr>
               </thead>
               <tbody>
                 {people.map(person => {
                   const rowStatus = status[key(person)] ?? 'waiting';
+                  const action = rowStatus === 'sent' ? 'Resend' : rowStatus === 'failed' ? 'Retry' : 'Send';
                   return (
                     <tr key={key(person)} className="border-t">
                       <td className="p-2">{person.name}{person.isTeamLead ? ' (Team Lead)' : ''}<div className="text-xs text-muted-foreground">{person.email}</div></td>
                       <td className="p-2">{formatTargetValue(person.amount, person.metric)}</td>
                       <td className="p-2">{person.teamLeadName}</td>
                       <td className={`p-2 capitalize ${rowStatus === 'failed' ? 'text-destructive' : rowStatus === 'sent' ? 'text-green-600' : 'text-muted-foreground'}`}>{rowStatus}</td>
+                      <td className="p-2 text-right">
+                        <Button type="button" variant="outline" size="sm" disabled={busy}
+                          aria-label={`${action} target to ${person.name}`} onClick={() => setSelection(person)}>
+                          {action}
+                        </Button>
+                      </td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-        )}
+        ) : null}
       </CardContent>
 
-      <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>Send target emails?</DialogTitle>
-            <DialogDescription>
-              {pendingCount} separate {pendingCount === 1 ? 'email' : 'emails'} for {monthLabel} will be sent one at a time, {GAP_SECONDS} seconds apart
-              (about {Math.ceil(((pendingCount - 1) * GAP_SECONDS) / 60)} min). Keep this page open.
-              Each person gets only their own target, with no CC.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmOpen(false)}>Cancel</Button>
-            <Button onClick={sendAll}>Send {pendingCount} {pendingCount === 1 ? 'email' : 'emails'}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {selection && (
+        <TargetConfirmation selection={selection} monthKey={monthKey} pendingCount={pendingCount}
+          resend={selection !== 'all' && status[key(selection)] === 'sent'} busy={busy}
+          onCancel={() => setSelection(null)} onConfirm={sendSelected} />
+      )}
     </Card>
+  );
+}
+
+function TargetConfirmation({ selection, monthKey, pendingCount, resend, busy, onCancel, onConfirm }: {
+  selection: Recipient | 'all';
+  monthKey: string;
+  pendingCount: number;
+  resend: boolean;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const monthLabel = /^\d{4}-\d{2}$/.test(monthKey)
+    ? new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${monthKey}-01T12:00:00Z`))
+    : monthKey;
+
+  return (
+    <Dialog open onOpenChange={open => { if (!open) onCancel(); }}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          {selection !== 'all' ? (
+            <>
+              <DialogTitle>{resend ? 'Resend' : 'Send'} monthly target?</DialogTitle>
+              <DialogDescription className="break-words">
+                Send the {monthLabel} target only to {selection.name} ({selection.email})?
+              </DialogDescription>
+            </>
+          ) : (
+            <>
+              <DialogTitle>Send target emails?</DialogTitle>
+              <DialogDescription>
+                {pendingCount} separate {pendingCount === 1 ? 'email' : 'emails'} for {monthLabel} will be sent one at a time, {GAP_SECONDS} seconds apart
+                (about {Math.ceil(((pendingCount - 1) * GAP_SECONDS) / 60)} min). Keep this page open.
+                Each person gets only their own target, with no CC.
+              </DialogDescription>
+            </>
+          )}
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="outline" onClick={onCancel}>Cancel</Button>
+          <Button onClick={onConfirm} disabled={busy}>
+            {selection === 'all' ? `Send ${pendingCount} ${pendingCount === 1 ? 'email' : 'emails'}` : 'Send to this person'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

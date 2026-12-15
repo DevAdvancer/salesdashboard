@@ -549,7 +549,13 @@ function LeadDetailContent() {
       const isH1B = paymentPlanValues.paymentPercent === "H1B Agreement";
       const percent = isH1B ? 0 : Number(paymentPlanValues.paymentPercent);
       const months = isH1B ? 0 : Number(paymentPlanValues.paymentMonths);
-      const upfrontAmount = Number(paymentPlanValues.upfrontAmount);
+      const paymentType = paymentPlanValues.paymentType === "registration" ? "registration"
+        : paymentPlanValues.paymentType === "non_upfront" ? "non_upfront" : "upfront";
+      const upfrontAmount = paymentType === "non_upfront" ? 0 : Number(paymentPlanValues.upfrontAmount);
+      if (paymentType === "registration" && !(upfrontAmount > 0)) {
+        toast({ title: "Enter a positive registration amount", variant: "destructive" });
+        return;
+      }
 
       if (
         !Number.isFinite(percent) ||
@@ -571,9 +577,9 @@ function LeadDetailContent() {
         actorId: user.$id,
         leadId,
         personalDetails: closureValues,
-        paymentPlan: { percent, months, upfrontAmount },
+        paymentPlan: { percent, months, upfrontAmount, paymentType },
         closingBranchId,
-        initialStatus: (initialPaymentStatus ||
+        initialStatus: paymentType === "registration" ? "fully_paid" : paymentType === "non_upfront" ? "non_upfront" : (initialPaymentStatus ||
           (upfrontAmount > 0 ? "partially_paid" : "not_paid")) as PaymentStatus,
       });
 

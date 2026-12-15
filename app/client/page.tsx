@@ -48,11 +48,11 @@ function HistoryContent() {
   const [paymentByLeadId, setPaymentByLeadId] = useState<
     Record<
       string,
-      { status: PaymentStatus; personalDetails: Record<string, unknown> }
+      { status: PaymentStatus; registration: boolean; personalDetails: Record<string, unknown> }
     >
   >({});
   const [paymentFilter, setPaymentFilter] = useState<
-    PaymentStatus | "no_record" | "all"
+    PaymentStatus | "registration" | "no_record" | "all"
   >("all");
   const [currentPage, setCurrentPage] = useState(1);
   const [teamLeadId, setTeamLeadId] = useState<string>("");
@@ -197,7 +197,7 @@ function HistoryContent() {
 
     return leads.filter((lead) => {
       const status = paymentByLeadId[lead.$id]?.status ?? "no_record";
-      return status === paymentFilter;
+      return paymentFilter === "registration" ? paymentByLeadId[lead.$id]?.registration : status === paymentFilter;
     });
   }, [
     leads,
@@ -326,11 +326,12 @@ function HistoryContent() {
         if (cancelled) return;
         const next: Record<
           string,
-          { status: PaymentStatus; personalDetails: Record<string, unknown> }
+          { status: PaymentStatus; registration: boolean; personalDetails: Record<string, unknown> }
         > = {};
         for (const item of summaries) {
           next[item.leadId] = {
             status: item.status,
+            registration: item.paymentPlan?.paymentType === "registration",
             personalDetails: item.personalDetails ?? {},
           };
         }
@@ -408,7 +409,7 @@ function HistoryContent() {
               value={paymentFilter}
               onChange={(event) => {
                 setPaymentFilter(
-                  (event.target.value as PaymentStatus | "no_record" | "all") ||
+                  (event.target.value as PaymentStatus | "registration" | "no_record" | "all") ||
                     "all",
                 );
                 setCurrentPage(1);
@@ -417,6 +418,7 @@ function HistoryContent() {
               <option value="no_record">No Record</option>
               <option value="not_paid">Not Paid</option>
               <option value="partially_paid">Partially Paid</option>
+              <option value="registration">Registration</option>
               <option value="non_upfront">Non-Upfront</option>
               <option value="fully_paid">Fully Paid</option>
               <option value="refunded">Refunded</option>
@@ -594,7 +596,7 @@ function HistoryContent() {
                       </td>
                       <td className="p-3 md:p-4 hidden md:table-cell">
                         <span className="px-2 py-1 rounded-full text-xs bg-secondary text-secondary-foreground">
-                          {formatPaymentStatusLabel(paymentStatus)}
+                          {paymentByLeadId[lead.$id]?.registration && "Registration · "}{formatPaymentStatusLabel(paymentStatus)}
                         </span>
                       </td>
                       <td className="p-3 md:p-4 text-muted-foreground hidden lg:table-cell">

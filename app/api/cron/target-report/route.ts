@@ -1,4 +1,4 @@
-import { countTargetReportClosures } from "@/lib/server/target-report-closures";
+import { targetRegistrationCounter } from "@/lib/server/target-report-closures";
 import { formatClosedLeads, formatTargetValue, monthlyTargetAssignmentGroup } from "@/lib/utils/monthly-target";
 import { targetReportBranchOwners } from '@/lib/server/target-report-branch-owners';
 import { targetReportBranchSplits } from '@/lib/utils/target-report-branch-splits';
@@ -8,7 +8,7 @@ import { followupsPaymentCategory } from '@/lib/utils/followups-payment-category
 import { getFollowupsPaymentAmount } from "@/lib/utils/followups-payment-amount";
 import { readCurrentReportingPeriod } from "@/lib/server/reporting-calendar";
 import { NextResponse, type NextRequest } from "next/server";
-import { targetUpfrontAmounts } from "@/lib/utils/target-payment-attribution";
+import { paymentsByLead, targetUpfrontAmounts } from "@/lib/utils/target-payment-attribution";
 import { Query } from "node-appwrite";
 import { createAdminClient } from "@/lib/server/appwrite";
 import { COLLECTIONS, DATABASE_ID } from "@/lib/constants/appwrite";
@@ -170,6 +170,7 @@ export async function GET(request: NextRequest) {
   const bgcByAgentId: Record<string, number> = {};
   const otherByAgentId: Record<string, number> = {};
   const readableSet = new Set(readableAgentIds);
+  const { closuresByUserId, recordRegistration } = targetRegistrationCounter(readableSet);
   const contributorIds = new Set<string>(allUsers.filter(user => user.role === 'admin' || user.role === 'monitor').map(user => user.$id));
   const followupsDocs = await listAllDocuments<any>({
     databases,
@@ -213,6 +214,7 @@ export async function GET(request: NextRequest) {
     const targetAgentId = followupPaymentRecipient(doc, followupLeadById.get(leadId));
     if (!targetAgentId && isIndependentFollowup(leadId)) { unassignedFollowupsAmount += amount; continue; }
     if (!targetAgentId || !readableSet.has(targetAgentId)) continue;
+    if (doc.status === 'registration' && amount > 0) recordRegistration(targetAgentId);
     followupsByAgentId[targetAgentId] = (followupsByAgentId[targetAgentId] ?? 0) + amount;
     if (followupsPaymentCategory(leadId) === 'other') {
       otherByAgentId[targetAgentId] = (otherByAgentId[targetAgentId] ?? 0) + amount;
@@ -251,12 +253,13 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const receiptsByLead = paymentsByLead(followupsDocs);
   for (const cp of clientPayments) {
     const leadId = cp.leadId as string;
     const lead = cpLeadById.get(leadId) ?? {};
 
-    const agentTotals = targetUpfrontAmounts({ payment: cp, lead,
-      from: leadsAndPaymentsFromIso, to: leadsAndPaymentsToIso, contributorIds, followups: followupsDocs });
+    const agentTotals = targetUpfrontAmounts({ payment: cp, lead, onRegistration: recordRegistration,
+      from: leadsAndPaymentsFromIso, to: leadsAndPaymentsToIso, contributorIds, followups: receiptsByLead.get(leadId) ?? [] });
     for (const [agentId, amount] of agentTotals) {
       if (amount !== 0 && readableSet.has(agentId)) {
         agentStatsByUserId[agentId] ??= { achieved: 0, leadCount: 0, referralExcludedCount: 0, notInterestedCount: 0 };
@@ -294,9 +297,6 @@ export async function GET(request: NextRequest) {
     queries: [Query.select(['$id', 'name'])], requireComplete: true });
   const branchMap = new Map<string, string>(branchDocs.map(branch => [branch.$id, branch.name]));
 
-  const closuresByUserId = targets.some(target => target.metric === "closures")
-    ? await countTargetReportClosures(databases, leadsAndPaymentsStartIso, leadsAndPaymentsEndIso, new Set(readableAgentIds))
-    : {};
   const result = buildTargetReport({
     closuresByUserId,
     monthKey,

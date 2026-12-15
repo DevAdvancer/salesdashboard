@@ -14,8 +14,11 @@ it('shows new payment confirmation when closing a reopened lead', () => {
     setPaymentPlanValues: jest.fn(), isSaving: false, isCloseRequiredFieldsMissingFlag: false,
     missingCloseRequiredFields: [], onClose: jest.fn(), onConfirmClose: jest.fn(), renderCloseField: () => null,
   };
-  render(<LeadCloseDialog {...props} />);
+  const { rerender } = render(<LeadCloseDialog {...props} />);
   expect(screen.getByText(/adds a new payment record to Payment History/)).toBeInTheDocument();
   expect(screen.getByLabelText('Initial Payment Status')).toHaveValue('partially_paid');
   expect(screen.getByRole('button', { name: 'Close Lead' })).toBeEnabled();
+  rerender(<LeadCloseDialog {...props} paymentPlanValues={{ ...props.paymentPlanValues, paymentType: 'registration' }} />);
+  expect(screen.getByLabelText('Initial Payment Status')).toHaveValue('fully_paid');
+  expect(screen.getByLabelText('Initial Payment Status')).toBeDisabled();
 });
