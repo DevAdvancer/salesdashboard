@@ -28,6 +28,11 @@ import { isVisibleClientLead } from "@/lib/utils/client-history";
 import { filterClosedLeadsInDateRange } from "@/lib/utils/dashboard-referral";
 import { useAssignableUsersQuery, useTeamAgentsQuery } from "@/lib/queries/users/use-users-query";
 
+function paymentColumnStatus(payment?: { status: PaymentStatus; registration: boolean }) {
+  if (payment?.registration && payment.status === "fully_paid") return "registration";
+  return payment?.status ?? "no_record";
+}
+
 function HistoryContent() {
   const router = useRouter();
   const { user } = useAuth();
@@ -96,7 +101,8 @@ function HistoryContent() {
     }
   };
 
-  const formatPaymentStatusLabel = (status: PaymentStatus | "no_record") => {
+  const formatPaymentStatusLabel = (status: ReturnType<typeof paymentColumnStatus>) => {
+    if (status === "registration") return "Registration";
     if (status === 'refunded') return 'Refunded';
     if (status === "no_record") return "No Record";
     if (status === "fully_paid") return "Fully Paid";
@@ -195,10 +201,7 @@ function HistoryContent() {
   const filteredLeads = useMemo(() => {
     if (paymentFilter === "all") return leads;
 
-    return leads.filter((lead) => {
-      const status = paymentByLeadId[lead.$id]?.status ?? "no_record";
-      return paymentFilter === "registration" ? paymentByLeadId[lead.$id]?.registration : status === paymentFilter;
-    });
+    return leads.filter((lead) => paymentColumnStatus(paymentByLeadId[lead.$id]) === paymentFilter);
   }, [
     leads,
     paymentFilter,
@@ -578,8 +581,7 @@ function HistoryContent() {
                     typeof data.sourceName === "string" ? data.sourceName : "";
                   const source =
                     typeof data.source === "string" ? data.source : "";
-                  const paymentStatus =
-                    paymentByLeadId[lead.$id]?.status ?? "no_record";
+                  const paymentStatus = paymentColumnStatus(paymentByLeadId[lead.$id]);
                   return (
                     <tr
                       key={lead.$id}
@@ -596,7 +598,7 @@ function HistoryContent() {
                       </td>
                       <td className="p-3 md:p-4 hidden md:table-cell">
                         <span className="px-2 py-1 rounded-full text-xs bg-secondary text-secondary-foreground">
-                          {paymentByLeadId[lead.$id]?.registration && "Registration · "}{formatPaymentStatusLabel(paymentStatus)}
+                          {formatPaymentStatusLabel(paymentStatus)}
                         </span>
                       </td>
                       <td className="p-3 md:p-4 text-muted-foreground hidden lg:table-cell">

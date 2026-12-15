@@ -59,7 +59,13 @@ export class ServerAppwriteClient extends Client {
       for (let attempt = 0; ; attempt++) {
         const limit = limits[attempt] ?? null;
         try {
-          return await this.attempt(limit ? AbortSignal.timeout(limit) : null, () => super.call(method, new URL(original), ...rest));
+          const result = await this.attempt(limit ? AbortSignal.timeout(limit) : null, () => super.call(method, new URL(original), ...rest));
+          // The SDK adds a hidden toString before applying model defaults and
+          // parses nested JSON as null-prototype objects. React rejects both.
+          // Clone JSON only, preserving int64 values and leaving downloads alone.
+          return result && typeof result === 'object' && !(result instanceof ArrayBuffer)
+            ? structuredClone(result)
+            : result;
         } catch (error) {
           const stalled = isStall(error);
           if (!isRead || attempt >= limits.length - 1 || !(stalled || isDroppedConnection(error))) throw error;
