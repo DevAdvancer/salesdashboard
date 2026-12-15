@@ -40,3 +40,12 @@ test('all companies keep the explicitly selected 1200 in NCR and legacy 5000 in 
   expect(screen.getByText('NCR Split:').closest('tr')).toHaveTextContent('$1,200');
   expect(screen.getByText('AHM Split:').closest('tr')).toHaveTextContent('$5,000');
 });
+
+test('registration is excluded from revenue and still reduces the remaining contract balance', () => {
+  const rows = [{ ...records[0], leadAmount: 2000, upfrontReceived: 1500, registrationReceived: 199, followupsTotal: 0 }];
+  render(<PaymentsSection records={rows} isLoading={false} branches={[{ $id: 'ncr', name: 'NCR', isActive: true }]} />);
+  expect(screen.getByText(/Total Revenue/).closest('tr')?.lastElementChild).toHaveTextContent('$1,500');
+  expect(screen.getByText('NCR Split:').closest('tr')).toHaveTextContent('$1,500');
+  expect(screen.getByText('Grand total').closest('tr')?.lastElementChild).toHaveTextContent('$301');
+  expect(screen.queryByText('$1,699')).not.toBeInTheDocument();
+});

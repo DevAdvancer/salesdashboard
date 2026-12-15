@@ -23,7 +23,8 @@ import {
 } from "@/app/actions/mock";
 import { listLeads } from "@/lib/services/lead-action-service";
 import { useDebounce } from "@/lib/hooks/use-debounce";
-import { isFutureSupportDateTime } from "@/lib/utils/support-schedule";
+import { useDisplayTimeZone } from "@/lib/hooks/use-display-time-zone";
+import { formatSupportSchedule, isFutureSupportDateTime } from "@/lib/utils/support-schedule";
 import { getSupportTechnologyError } from "@/lib/utils/support-technology";
 
 // Components
@@ -34,6 +35,7 @@ import { type MockFormData, type MockAttempt, INITIAL_FORM_DATA } from "@/compon
 import { logger } from '@/lib/utils/logger';
 
 function MockContent() {
+  const timeZone = useDisplayTimeZone();
   const { user, loading } = useAuth();
   const isMonitor = user?.role === "monitor";
   const isReadOnly = isMonitor || user?.role === "operations";
@@ -319,10 +321,10 @@ function MockContent() {
       return;
     }
 
-    if (formData.schedule && !isFutureSupportDateTime(formData.schedule)) {
+    if (formData.schedule && !isFutureSupportDateTime(formData.schedule, new Date(), timeZone)) {
       toast({
         title: "Invalid mock interview time",
-        description: "Choose a schedule in the future (Eastern time).",
+        description: "Choose a schedule in the future in the selected time zone.",
         variant: "destructive",
       });
       return;
@@ -367,21 +369,7 @@ function MockContent() {
         };
       }
 
-      let formattedSchedule = "";
-      if (formData.schedule) {
-        const date = new Date(formData.schedule);
-        const datePart = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", 
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        }).format(date);
-        const timePart = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", 
-          hour: "numeric",
-          minute: "numeric",
-          hour12: true,
-        }).format(date);
-        formattedSchedule = `${datePart} at ${timePart}`;
-      }
+      const formattedSchedule = formatSupportSchedule(formData.schedule, timeZone);
 
       const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
       let logoUrl = `${baseUrl}/silverspace.png`;
@@ -563,6 +551,7 @@ function MockContent() {
       </Card>
 
       <MockDialog
+        timeZone={timeZone}
         isModalOpen={isModalOpen}
         setIsModalOpen={setIsModalOpen}
         formData={formData}

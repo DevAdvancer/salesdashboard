@@ -225,7 +225,7 @@ export function AgentPaymentDetailDialog({
                 </CardContent>
               </Card>
               <Card>
-                <CardHeader className="pb-1"><CardTitle className="text-xs font-medium text-muted-foreground">Registrations</CardTitle></CardHeader>
+                <CardHeader className="pb-1"><CardTitle className="text-xs font-medium text-muted-foreground">Registrations (excluded from total)</CardTitle></CardHeader>
                 <CardContent><p className="text-lg font-semibold tabular-nums">{currency.format(data.registrationTotal)}</p></CardContent>
               </Card>
               <Card>
@@ -239,8 +239,11 @@ export function AgentPaymentDetailDialog({
             </div>
 
             <div className="space-y-2">
-              <h3 className="text-sm font-semibold">Registrations · {data.registrations.length} {data.registrations.length === 1 ? "closure" : "closures"} · {currency.format(data.registrationTotal)}</h3>
+              <h3 className="text-sm font-semibold">Closures · {data.registrations.length + data.nonUpfront.length}</h3>
+              <h4 className="text-sm font-medium">Registrations · {data.registrations.length} · {currency.format(data.registrationTotal)}</h4>
               <DetailTable items={data.registrations} emptyMessage="No registrations in this month." />
+              <h4 className="text-sm font-medium">Non-Upfront · {data.nonUpfront.length}</h4>
+              <DetailTable items={data.nonUpfront} emptyMessage="No clients closed without an upfront payment this month." />
             </div>
 
             <div className="space-y-2">

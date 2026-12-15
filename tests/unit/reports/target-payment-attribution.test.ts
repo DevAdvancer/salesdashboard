@@ -80,7 +80,7 @@ test('shows Admin and Monitor contributions and raises both report totals withou
   expect(entries.filter(entry => entry.primary).reduce((sum, entry) => sum + entry.agent.achieved, 0)).toBe(50);
 });
 
-test('only the fully paid registration receipt earns a closure while both types retain their revenue', () => {
+test('a registration earns one closure and only upfront receipts contribute revenue', () => {
   const onRegistration = jest.fn();
   const receipt = { ...paid('agent', 199), status: 'fully_paid' };
   const args = { lead, from, to, contributorIds, followups: [], onRegistration };
@@ -92,7 +92,30 @@ test('only the fully paid registration receipt earns a closure while both types 
   targetUpfrontAmounts({ ...args, payment: { ...registration, status: 'refunded' } });
   expect(onRegistration).not.toHaveBeenCalled();
   const updates = JSON.stringify([{ ...receipt, sourceFollowupId: 'mirror' }, receipt]);
-  expect(targetUpfrontAmounts({ ...args, payment: { ...registration, updates } }).get('agent')).toBe(199);
+  expect(targetUpfrontAmounts({ ...args, payment: { ...registration, updates } }).size).toBe(0);
   expect(onRegistration).toHaveBeenCalledTimes(1);
   expect(onRegistration).toHaveBeenCalledWith('agent', 199);
+});
+
+test('Non-Upfront earns one closure on the cycle date and later receipts retain their own dates', () => {
+  const onNonUpfront = jest.fn();
+  const args = { lead, from, to, contributorIds, followups: [], onNonUpfront };
+  const plan = { paymentType: 'non_upfront', closure: { ownerId: 'original', closedAt: '2026-10-31T23:00:00Z' } };
+  const cp = { ...payment([{ ...paid('agent', 1500), createdAt: '2026-11-10T14:00:00Z' },
+    { status: 'non_upfront', actorId: 'agent', createdAt: '2026-10-31T23:00:00Z' }]),
+    paymentPlan: JSON.stringify(plan), status: 'partially_paid' };
+  expect(targetUpfrontAmounts({ ...args, payment: cp }).size).toBe(0);
+  expect(targetUpfrontAmounts({ ...args, payment: cp, from: '2026-11-01', to: '2026-11-30' }).get('original')).toBe(1500);
+  expect(onNonUpfront).toHaveBeenCalledTimes(1);
+  expect(onNonUpfront).toHaveBeenCalledWith('original');
+});
+
+test('legacy payment plans with no updates credit closures without adding registration revenue', () => {
+  const onRegistration = jest.fn(), onNonUpfront = jest.fn();
+  const args = { lead, from, to, contributorIds, followups: [], onRegistration, onNonUpfront };
+  const cp = { createdAt: '2026-10-03', status: 'fully_paid', paymentPlan: JSON.stringify({ paymentType: 'registration', upfrontAmount: 199 }) };
+  expect(targetUpfrontAmounts({ ...args, payment: cp }).size).toBe(0);
+  expect(onRegistration).toHaveBeenCalledWith('agent', 199);
+  expect(targetUpfrontAmounts({ ...args, payment: { status: 'non_upfront' } }).size).toBe(0);
+  expect(onNonUpfront).toHaveBeenCalledWith('agent');
 });

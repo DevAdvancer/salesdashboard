@@ -34,7 +34,8 @@ import {
 import { saveTechnicalPayment } from "@/app/actions/technical-payments";
 import { listLeads } from "@/lib/services/lead-action-service";
 import { useDebounce } from "@/lib/hooks/use-debounce";
-import { isFutureSupportDateTime } from "@/lib/utils/support-schedule";
+import { useDisplayTimeZone } from "@/lib/hooks/use-display-time-zone";
+import { formatSupportSchedule, isFutureSupportDateTime } from "@/lib/utils/support-schedule";
 import { getSupportTechnologyError } from "@/lib/utils/support-technology";
 
 // Components
@@ -49,6 +50,7 @@ import {
 } from "@/components/interview-support/interview-types";
 
 function InterviewContent() {
+  const timeZone = useDisplayTimeZone();
   const { user, loading } = useAuth();
   const isReadOnly = user?.role === "operations";
   const { toast } = useToast();
@@ -276,21 +278,6 @@ function InterviewContent() {
     }
   };
 
-  const formatDateEST = (isoString: string) => {
-    if (!isoString) return "";
-    const date = new Date(isoString);
-    const datePart = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", 
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    }).format(date);
-    const timePart = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", 
-      hour: "numeric",
-      minute: "numeric",
-      hour12: true,
-    }).format(date);
-    return `${datePart} at ${timePart} EST`;
-  };
 
   const sendEmail = async () => {
     if (!isOutlookConnected) {
@@ -332,10 +319,10 @@ function InterviewContent() {
       return;
     }
 
-    if (!isFutureSupportDateTime(formData.interviewDate)) {
+    if (!isFutureSupportDateTime(formData.interviewDate, new Date(), timeZone)) {
       toast({
         title: "Invalid interview time",
-        description: "Choose an interview date and time in the future (Eastern time).",
+        description: "Choose an interview date and time in the future in the selected time zone.",
         variant: "destructive",
       });
       return;
@@ -393,7 +380,7 @@ function InterviewContent() {
         });
       }
 
-      const formattedDate = formatDateEST(formData.interviewDate);
+      const formattedDate = formatSupportSchedule(formData.interviewDate, timeZone);
       const subject = `[Sales] Interview Support - ${formData.candidateName} - ${formData.technology} - ${formattedDate}`;
 
       const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
@@ -444,7 +431,7 @@ function InterviewContent() {
                 <td style="padding: 5px 10px; background-color: #ffffff; color: #222; border: 1px solid #ccc; font-size: 13px;">${formData.interviewRound}</td>
               </tr>
               <tr>
-                <td style="font-weight: bold; padding: 5px 10px; background-color: #3b4958; color: #fff; border: 1px solid #4a5a6a; font-size: 13px;">Date &amp; Time (EST)</td>
+                <td style="font-weight: bold; padding: 5px 10px; background-color: #3b4958; color: #fff; border: 1px solid #4a5a6a; font-size: 13px;">Date &amp; Time</td>
                 <td style="padding: 5px 10px; background-color: #f9f9f9; color: #222; font-weight: bold; border: 1px solid #ccc; font-size: 13px;">${formattedDate}</td>
               </tr>
               <tr>
@@ -691,6 +678,7 @@ function InterviewContent() {
       </Dialog>
 
       <InterviewDialog
+        timeZone={timeZone}
         isModalOpen={isModalOpen}
         setIsModalOpen={(open) => {
           setIsModalOpen(open);
@@ -703,7 +691,6 @@ function InterviewContent() {
         handleFileChange={handleFileChange}
         sendEmail={sendEmail}
         isSending={isSending}
-        formatDateEST={formatDateEST}
       />
     </div>
   );

@@ -4,6 +4,15 @@ Target revenue uses dated financial events, independently of the lead's current
 status, close date, or the payment document's last edit date. The target summary,
 profile breakdown, and scheduled email share `targetUpfrontAmounts`.
 
+- A paid registration counts as one closure on the original receipt date.
+  This includes registrations entered through follow-ups. The agent popup
+  lists registration amounts separately. They reduce outstanding balances
+  and are excluded from revenue on the dashboard, branch splits and targets.
+- A Non-Upfront cycle counts once on its closure date. Later payments earn
+  revenue on their own dates without repeating that closure.
+- Revenue includes upfront receipts, technical payments, follow-ups, Other
+  and BGC. A $199 registration and a $1,500 upfront receipt yield $1,500
+  in revenue. The contract value remains a separate figure.
 - Client payment updates count in their business date window. Explicit
   `paymentDate` values stay literal; timestamp-only events use Eastern time.
 - Followups and refunds use the saved `date`, including backdated entries.

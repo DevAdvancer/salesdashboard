@@ -1,4 +1,5 @@
 jest.mock('@/lib/server/reporting-calendar', () => ({ readReportingWindows: jest.fn(async () => []) }));
+import { dashboardBranchRevenue, dashboardPaymentAmounts } from '@/lib/utils/dashboard-branch-revenue';
 import { COLLECTIONS } from '@/lib/constants/appwrite';
 import type { Lead } from '@/lib/types';
 import { getPaymentCycleAttribution, recordLeadLifecycleEvent } from '@/lib/utils/lead-payment-cycle';
@@ -66,6 +67,22 @@ describe('closure payment cycles', () => {
       status: 'Interested', data: JSON.stringify({ firstName: 'Client', leadAmount: 1600 }), closedAt: null });
   });
   afterEach(() => jest.useRealTimers());
+
+  it('keeps registration money out of company and branch revenue without dropping later collections', async () => {
+    const createdAt = '2026-08-25T20:39:47Z';
+    mockDocs.set('admin', { ...mockDocs.get('admin'), branchIds: ['ncr'], primaryBranchId: 'ncr' });
+    mockDocs.set('cp', { $id: 'cp', leadId: 'lead', status: 'fully_paid', createdAt,
+      paymentPlan: JSON.stringify({ paymentType: 'registration', upfrontAmount: 199 }),
+      updates: JSON.stringify([{ status: 'fully_paid', amount: 1500, createdAt }, { status: 'fully_paid', amount: 199, createdAt }]) });
+    for (const leadId of ['lead', 'manual_followup:manual']) {
+      mockDocs.set('reg-' + leadId, { $id: 'reg-' + leadId, leadId, amount: 99, status: 'registration',
+        creditedAgentId: 'admin', date: '2026-08-25', createdAt });
+    }
+    const rows = await listAllPaymentInsightsAction('admin');
+    expect(rows.find(row => row.leadId === 'lead')).toMatchObject({ totalPaid: 1699, upfrontReceived: 1500, registrationReceived: 199 });
+    expect(rows.map(dashboardPaymentAmounts).reduce((sum, row) => sum + row.upfront + row.followups, 0)).toBe(1500);
+    expect(dashboardBranchRevenue(rows, [], ['ncr'])).toEqual({ totals: { ncr: 1500 }, unassigned: 0 });
+  });
 
   it('returns the selected 1200 NCR receipt and sends inherited 5000 to owner primary AHM', async () => {
     mockDocs.set('admin', { ...mockDocs.get('admin'), branchIds: ['ahm', 'ncr'], primaryBranchId: 'ahm' });

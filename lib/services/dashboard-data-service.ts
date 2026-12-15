@@ -40,7 +40,7 @@ const DASHBOARD_DATA_SCOPE = "dashboard:data";
 const DASHBOARD_DATA_TTL_MS = 5 * 60 * 1000;
 const DASHBOARD_TOP_METRICS_SCOPE = "dashboard:topMetrics";
 const DASHBOARD_LEAD_TARGET_SCOPE = "dashboard:leadTarget";
-const DASHBOARD_REFERRAL_SCOPE = "dashboard:referral";
+const DASHBOARD_REFERRAL_SCOPE = "dashboard:referral:v2";
 const DASHBOARD_LG_HANDOFFS_SCOPE = "dashboard:lgHandoffs";
 const DASHBOARD_HOLIDAY_SCOPE = "dashboard:holidays";
 
@@ -191,7 +191,7 @@ export async function loadDashboardPaymentInsights(
   dateRange: DateRange,
 ): Promise<PaymentInsightRecord[]> {
   return cacheClientRead(
-    `${DASHBOARD_DATA_SCOPE}:paymentInsights:receipts-owner-branch-v3`,
+    `${DASHBOARD_DATA_SCOPE}:paymentInsights:receipts-owner-branch-v4`,
     [actorId, dateRange.from ?? "", dateRange.to ?? ""],
     () => listAllPaymentInsightsAction(actorId, dateRange.from, dateRange.to),
     DASHBOARD_DATA_TTL_MS,
@@ -484,7 +484,7 @@ export async function loadDashboardReferralStats(
       const upfrontMap = new Map<string, number>(
         paymentSummaries.map((summary) => [
           summary.leadId,
-          Number.isFinite(summary.paymentPlan?.upfrontAmount)
+          summary.paymentPlan?.paymentType !== "registration" && Number.isFinite(summary.paymentPlan?.upfrontAmount)
             ? summary.paymentPlan.upfrontAmount
             : 0,
         ]),

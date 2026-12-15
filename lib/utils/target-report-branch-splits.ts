@@ -44,6 +44,7 @@ export function targetReportBranchSplits(input: {
     }
   }
   for (const receipt of input.followups) {
+    if (receipt.status === 'registration') continue;
     const date = paymentBusinessDate(receipt.date);
     if (!date || date < input.from || date > input.to) continue;
     const lead = input.leads.get(String(receipt.leadId));

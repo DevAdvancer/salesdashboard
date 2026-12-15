@@ -181,6 +181,8 @@ export function toComparableIsoDate(value: string | null | undefined): string | 
 export interface PaymentInsightRecord {
     /** Recorded non-followup receipts in the selected business-date range. Never a plan estimate. */
     upfrontReceived?: number;
+    /** Registration reduces the outstanding balance but is excluded from revenue. */
+    registrationReceived?: number;
     isReceiptOnly?: boolean;
     receiptDate?: string;
     /** Source receipt branches, retained across reopened closure cycles. Empty key means unknown. */

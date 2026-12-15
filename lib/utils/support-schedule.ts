@@ -1,27 +1,14 @@
-const EASTERN_TIME_ZONE = "America/New_York";
+import { DEFAULT_DISPLAY_TIME_ZONE } from "@/lib/utils/display-time-zone";
 
-const easternDateTimeFormatter = new Intl.DateTimeFormat("en-US", {
-  timeZone: EASTERN_TIME_ZONE,
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
-function formatEasternDateTime(date: Date): string {
+export function supportWallTime(date: Date, timeZone: string): string {
+  const formatter = new Intl.DateTimeFormat("en-US", {
+    timeZone, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  });
   const parts = Object.fromEntries(
-    easternDateTimeFormatter.formatToParts(date).map(({ type, value }) => [type, value]),
+    formatter.formatToParts(date).map(({ type, value }) => [type, value]),
   );
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
-}
-
-// The picker has minute precision. The current, partially elapsed minute is
-// already in the past, so the earliest selectable time is the next minute.
-export function getMinimumSupportDateTime(now: Date = new Date()): string {
-  const nextMinute = new Date((Math.floor(now.getTime() / 60_000) + 1) * 60_000);
-  return formatEasternDateTime(nextMinute);
 }
 
 export function isValidSupportDateTime(value: string): boolean {
@@ -39,16 +26,47 @@ export function isValidSupportDateTime(value: string): boolean {
   );
 }
 
-export function isFutureSupportDateTime(value: string, now: Date = new Date()): boolean {
-  return isValidSupportDateTime(value) && value >= getMinimumSupportDateTime(now);
+// The picker supplies calendar fields without an offset. Try the offsets on
+// either side of a possible DST change, choosing the first repeated minute.
+// A skipped minute has no matching instant.
+function resolveSchedule(value: string, timeZone: string): Date | null {
+  if (!isValidSupportDateTime(value)) return null;
+  const wall = Date.parse(value + "Z");
+  for (const sample of [wall - 86_400_000, wall + 86_400_000]) {
+    const offset = Date.parse(supportWallTime(new Date(sample), timeZone) + "Z") - sample;
+    const candidate = new Date(wall - offset);
+    if (supportWallTime(candidate, timeZone) === value) return candidate;
+  }
+  return null;
 }
 
-export function getMinimumAssessmentDeadline(received: string, now: Date = new Date()): string {
-  const minimum = getMinimumSupportDateTime(now);
-  if (!isValidSupportDateTime(received) || received < minimum) return minimum;
+export function formatSupportSchedule(value: string, timeZone: string): string {
+  if (!value) return "";
+  const date = resolveSchedule(value, timeZone);
+  if (!date) return "Invalid time";
+  const day = date.toLocaleDateString("en-US", {
+    timeZone, month: "short", day: "numeric", year: "numeric",
+  });
+  const time = date.toLocaleTimeString("en-US", {
+    timeZone, hour: "numeric", minute: "2-digit", hour12: true, timeZoneName: "short",
+  });
+  return `${day} at ${time}`;
+}
 
-  // Use UTC arithmetic only to increment a wall-clock value. The form stores
-  // Eastern calendar fields, not an instant with a UTC offset.
-  const nextMinute = new Date(Date.parse(`${received}Z`) + 60_000).toISOString().slice(0, 16);
-  return nextMinute > minimum ? nextMinute : minimum;
+export function getMinimumSupportDateTime(now = new Date(), timeZone = DEFAULT_DISPLAY_TIME_ZONE): string {
+  const nextMinute = new Date((Math.floor(now.getTime() / 60_000) + 1) * 60_000);
+  return supportWallTime(nextMinute, timeZone);
+}
+
+export function isFutureSupportDateTime(value: string, now = new Date(), timeZone = DEFAULT_DISPLAY_TIME_ZONE): boolean {
+  const date = resolveSchedule(value, timeZone);
+  return date !== null && date > now;
+}
+
+export function getMinimumAssessmentDeadline(received: string, now = new Date(), timeZone = DEFAULT_DISPLAY_TIME_ZONE): string {
+  const date = resolveSchedule(received, timeZone);
+  if (!date || date <= now) return getMinimumSupportDateTime(now, timeZone);
+  const next = getMinimumSupportDateTime(date, timeZone);
+  // The repeated hour cannot be selected twice in a wall-clock picker.
+  return next > received ? next : new Date(Date.parse(received + "Z") + 60_000).toISOString().slice(0, 16);
 }

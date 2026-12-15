@@ -397,7 +397,7 @@ function SettingsContent() {
                 {DISPLAY_TIME_ZONES.map((zone) => <option key={zone.value} value={zone.value}>{zone.label}</option>)}
               </CrmSelect>
               <p className="text-xs text-muted-foreground">
-                LinkedIn activity times use this zone. Daily request limits and dates follow Eastern Time (EST/EDT).
+                LinkedIn activity and Technical Support schedules use this zone. Daily request limits and dates follow Eastern Time (EST/EDT).
               </p>
             </div>
             <div className="grid grid-cols-2 gap-2 rounded-[1.5rem] bg-[var(--soft-cloud)] p-1">

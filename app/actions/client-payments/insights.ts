@@ -301,7 +301,7 @@ export async function listAllPaymentInsightsAction(actorId: string, dateFrom?: s
 
     // Check if the record ever had a partially_paid status in its update history
     const updates = parseJsonOr<ClientPaymentUpdate[]>(doc.updates ?? doc.updatesJson, []);
-    const received = dashboardUpfrontReceipts(updates, dateFrom, dateTo);
+    const received = dashboardUpfrontReceipts(updates, dateFrom, dateTo, paymentPlan.paymentType === "registration");
     let isReceiptOnly = false;
     const wasPartiallyPaid =
       status === "fully_paid" &&
@@ -389,6 +389,7 @@ export async function listAllPaymentInsightsAction(actorId: string, dateFrom?: s
       closedAt: cycleClosedAt,
       upfrontAmount: paymentPlan.upfrontAmount,
       upfrontReceived: received.amount,
+      registrationReceived: received.registration,
       isReceiptOnly,
       receiptDate: received.date,
       months: paymentPlan.months,
@@ -405,6 +406,7 @@ export async function listAllPaymentInsightsAction(actorId: string, dateFrom?: s
       leadAmount: paymentPlan.closure?.leadAmount ?? leadMeta?.leadAmount ?? 0,
       followupsTotal: isLatest && !isReceiptOnly ? (followupsMap.get(leadId)?.total ?? 0) : 0,
       followupsBranchAmounts: isLatest && !isReceiptOnly ? Object.fromEntries((followupsDetailsMap.get(leadId) || []).reduce((totals, receipt) => {
+        if (receipt.status === 'registration') return totals;
         const key = receipt.branchId || ''; totals.set(key, (totals.get(key) || 0) + receipt.amount); return totals;
       }, new Map<string, number>())) : {},
       followupsCount: isLatest ? (followupsMap.get(leadId)?.count ?? 0) : 0,

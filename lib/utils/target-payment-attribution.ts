@@ -26,8 +26,14 @@ export function paymentsByLead(rows: Record<string, unknown>[]) {
   return groups;
 }
 
+/** Updates are newest first. Later payments on a registered client are separate receipts. */
+export function isRegistrationReceipt(isRegistration: boolean, index: number, count: number, status: unknown) {
+  return isRegistration && index === count - 1 && status === 'fully_paid';
+}
+
 /** The summary and drill-down read financial events, never the record's last edit. */
 export function targetUpfrontAmounts(input: {
+  onNonUpfront?: (agentId: string) => void;
   onRegistration?: (agentId: string, amount: number) => void;
   payment: Record<string, unknown>; lead: Record<string, unknown>;
   from: string; to: string; contributorIds: Set<string>; followups: Record<string, unknown>[];
@@ -43,6 +49,13 @@ export function targetUpfrontAmounts(input: {
     updates = JSON.parse(String(payment.updates ?? payment.updatesJson ?? '[]'));
     updates = Array.isArray(updates) ? updates.filter(update => update && typeof update === 'object') : [];
   } catch { /* Legacy records can have no update history. */ }
+  // Non-Upfront earns one closure per cycle, even after later collections.
+  const initial = updates.at(-1);
+  if (cycle.isNonUpfront || (!cycle.isRegistration && initial?.status === 'non_upfront')) {
+    const date = paymentBusinessDate(cycle.closedAt || initial?.createdAt || payment.createdAt || payment.$createdAt);
+    const recipient = targetPaymentRecipient(initial?.actorId, fallback, contributorIds);
+    if (recipient && date && date >= from && date <= to) input.onNonUpfront?.(recipient);
+  }
   const add = (id: string, value: unknown, status?: unknown) => {
     if (value === null || value === undefined) return;
     const raw = Number(value);
@@ -58,12 +71,14 @@ export function targetUpfrontAmounts(input: {
     if (date && date >= from && date <= to &&
       (update.status === 'partially_paid' || update.status === 'fully_paid' || update.status === 'refunded')) {
       const recipient = targetPaymentRecipient(update.actorId, fallback, contributorIds);
-      add(recipient, update.amount, update.status);
       // Updates are newest first. Only the original receipt earns a closure.
-      if (cycle.isRegistration && index === updates.length - 1 && update.status === 'fully_paid' &&
-          payment.status === 'fully_paid' && recipient && Number.isFinite(update.amount) && Number(update.amount) > 0) {
-        input.onRegistration?.(recipient, Number(update.amount));
+      if (isRegistrationReceipt(cycle.isRegistration, index, updates.length, update.status)) {
+        if (payment.status === 'fully_paid' && recipient && Number.isFinite(update.amount) && Number(update.amount) > 0) {
+          input.onRegistration?.(recipient, Number(update.amount));
+        }
+        continue;
       }
+      add(recipient, update.amount, update.status);
     }
   }
   const created = paymentBusinessDate(payment.createdAt || payment.$createdAt);
@@ -71,7 +86,7 @@ export function targetUpfrontAmounts(input: {
     (payment.status === 'partially_paid' || payment.status === 'fully_paid')) {
     try {
       const amount = JSON.parse(String(payment.paymentPlan ?? payment.paymentPlanJson ?? '{}')).upfrontAmount;
-      add(fallback, amount);
+      if (!cycle.isRegistration) add(fallback, amount);
       if (cycle.isRegistration && payment.status === 'fully_paid' && fallback && Number.isFinite(amount) && amount > 0) {
         input.onRegistration?.(fallback, amount);
       }

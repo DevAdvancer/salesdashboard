@@ -201,6 +201,7 @@ function usePopover() {
 
 export function DatePicker({
   id,
+  today,
   value,
   onChange,
   minDate,
@@ -211,6 +212,7 @@ export function DatePicker({
   buttonProps,
 }: {
   id?: string
+  today?: string
   value: string
   onChange: (value: string) => void
   minDate?: string
@@ -221,8 +223,8 @@ export function DatePicker({
   buttonProps?: React.ButtonHTMLAttributes<HTMLButtonElement>
 }) {
   const { open, setOpen, ref } = usePopover()
-  const [visibleMonth, setVisibleMonth] = React.useState(() => getMonthStart(value))
-  React.useEffect(() => { if (open) setVisibleMonth(getMonthStart(value)) }, [open, value])
+  const [visibleMonth, setVisibleMonth] = React.useState(() => getMonthStart(value || today))
+  React.useEffect(() => { if (open) setVisibleMonth(getMonthStart(value || today)) }, [open, value, today])
 
   const label = value ? formatDisplayDate(value) : placeholder
 
@@ -262,7 +264,7 @@ export function DatePicker({
             </button>
             <button
               type="button"
-              onClick={() => setVisibleMonth(parseDateValue(getCurrentEasternIsoDate())!)}
+              onClick={() => setVisibleMonth(parseDateValue(today || getCurrentEasternIsoDate())!)}
               className="rounded-full px-3 py-2 text-xs text-muted-foreground hover:bg-[var(--accent)] hover:text-foreground"
             >
               Today
@@ -441,6 +443,7 @@ export function DateRangePicker({
 
 export function DateTimePicker({
   id,
+  today,
   value,
   onChange,
   min,
@@ -451,6 +454,7 @@ export function DateTimePicker({
   "aria-required": ariaRequired,
 }: {
   id?: string
+  today?: string
   value: string
   onChange: (value: string) => void
   min?: string
@@ -467,7 +471,7 @@ export function DateTimePicker({
     min && nextValue < min ? min : nextValue
 
   const setTime = (nextHour: string, nextMinute: string) => {
-    const date = parts.date || getCurrentEasternIsoDate()
+    const date = parts.date || today || getCurrentEasternIsoDate()
     onChange(applyMinimum(joinDateTime(date, nextHour, nextMinute)))
   }
 
@@ -505,6 +509,7 @@ export function DateTimePicker({
       )}
     >
       <DatePicker
+        today={today}
         value={parts.date}
         minDate={minParts.date}
         disabled={disabled}

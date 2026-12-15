@@ -18,7 +18,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { DateTimePicker } from "@/components/ui/date-picker";
 import { useMinimumSupportDateTime } from "@/lib/hooks/use-minimum-support-date-time";
-import { getMinimumAssessmentDeadline } from "@/lib/utils/support-schedule";
+import { formatSupportSchedule, getMinimumAssessmentDeadline } from "@/lib/utils/support-schedule";
 import type { AssessmentFormData } from "./assessment-types";
 
 function RequiredText({ children }: { children: ReactNode }) {
@@ -33,6 +33,7 @@ function RequiredText({ children }: { children: ReactNode }) {
 const lockedPrefilledInputClassName = "h-8 bg-muted text-muted-foreground";
 
 interface AssessmentDialogProps {
+  timeZone: string;
   isModalOpen: boolean;
   setIsModalOpen: (val: boolean) => void;
   formData: AssessmentFormData;
@@ -45,10 +46,10 @@ interface AssessmentDialogProps {
   ) => void;
   sendEmail: () => void;
   isSending: boolean;
-  formatScheduleEST: (isoString: string) => string;
 }
 
 export function AssessmentDialog({
+  timeZone,
   isModalOpen,
   setIsModalOpen,
   formData,
@@ -58,12 +59,11 @@ export function AssessmentDialog({
   handleFileChange,
   sendEmail,
   isSending,
-  formatScheduleEST,
 }: AssessmentDialogProps) {
-  const minDateTime = useMinimumSupportDateTime(isModalOpen);
+  const { minimum: minDateTime, today, now } = useMinimumSupportDateTime(isModalOpen, timeZone);
   const liveSubject = `[Sales] Assessment Support - ${formData.candidateName || "..."} - ${
     formData.jobTitle || "..."
-  } - ${formData.assessmentReceived ? formatScheduleEST(formData.assessmentReceived) : "..."}`;
+  } - ${formData.assessmentReceived ? formatSupportSchedule(formData.assessmentReceived, timeZone) : "..."}`;
 
   return (
     <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
@@ -106,10 +106,11 @@ export function AssessmentDialog({
             <div className="col-span-2 border rounded-md overflow-hidden">
               <div className="grid grid-cols-[200px_1fr] text-sm">
                 <div className="p-3 bg-muted font-semibold border-b">
-                  <RequiredText>Assessment Received (24-hour, ET)</RequiredText>
+                  <RequiredText>Assessment Received (24-hour, {timeZone})</RequiredText>
                 </div>
                 <div className="p-2 border-b">
                   <DateTimePicker
+                    today={today}
                     value={formData.assessmentReceived}
                     min={minDateTime}
                     hourFormat="24"
@@ -124,16 +125,17 @@ export function AssessmentDialog({
                 </div>
 
                 <div className="p-3 bg-muted font-semibold border-b">
-                  <RequiredText>Assessment Deadline (24-hour, ET)</RequiredText>
+                  <RequiredText>Assessment Deadline (24-hour, {timeZone})</RequiredText>
                 </div>
                 <div className="p-2 border-b">
                   <DateTimePicker
+                    today={today}
                     value={formData.assessmentDeadline}
                     hourFormat="24"
                     onChange={(val) =>
                       setFormData({ ...formData, assessmentDeadline: val })
                     }
-                    min={getMinimumAssessmentDeadline(formData.assessmentReceived)}
+                    min={getMinimumAssessmentDeadline(formData.assessmentReceived, now, timeZone)}
                   />
                 </div>
 

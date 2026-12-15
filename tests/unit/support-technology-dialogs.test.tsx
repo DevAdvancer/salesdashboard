@@ -1,6 +1,8 @@
 import { selectCrmOption } from '@/tests/helpers/custom-controls';
 import { useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { useDisplayTimeZone } from "@/lib/hooks/use-display-time-zone";
+import { DISPLAY_TIME_ZONE_STORAGE_KEY, saveDisplayTimeZone } from "@/lib/utils/display-time-zone";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MockDialog } from "@/components/mock/mock-dialog";
 import { AssessmentDialog } from "@/components/assessment-support/assessment-dialog";
@@ -17,6 +19,7 @@ const dialogs = [
 
 describe.each(dialogs)("$name technology selection", ({ Component, initial, field }) => {
   function Harness({ onSend }: { onSend: (value: string) => void }) {
+    const timeZone = useDisplayTimeZone();
     const [data, setData] = useState({ ...mockData, ...assessmentData, ...interviewData, ...initial });
     return (
       <Component
@@ -30,11 +33,19 @@ describe.each(dialogs)("$name technology selection", ({ Component, initial, fiel
         handleFileChange={jest.fn()}
         sendEmail={() => onSend(data[field as "role" | "technology"])}
         isSending={false}
-        formatDateEST={(value: string) => value}
-        formatScheduleEST={(value: string) => value}
+        timeZone={timeZone}
       />
     );
   }
+
+  it("follows the saved time zone and updates when Settings changes", () => {
+    saveDisplayTimeZone("Asia/Kolkata");
+    render(<Harness onSend={jest.fn()} />);
+    expect(screen.getAllByText(/24-hour, Asia\/Kolkata/).length).toBeGreaterThan(0);
+    act(() => saveDisplayTimeZone("UTC"));
+    expect(screen.getAllByText(/24-hour, UTC/).length).toBeGreaterThan(0);
+    localStorage.removeItem(DISPLAY_TIME_ZONE_STORAGE_KEY);
+  });
 
   it("offers the requested choices and sends the selected technology", async () => {
     const user = userEvent.setup();

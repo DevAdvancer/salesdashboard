@@ -34,7 +34,8 @@ import {
 import { saveTechnicalPayment } from "@/app/actions/technical-payments";
 import { listLeads } from "@/lib/services/lead-action-service";
 import { useDebounce } from "@/lib/hooks/use-debounce";
-import { isFutureSupportDateTime } from "@/lib/utils/support-schedule";
+import { useDisplayTimeZone } from "@/lib/hooks/use-display-time-zone";
+import { formatSupportSchedule, isFutureSupportDateTime } from "@/lib/utils/support-schedule";
 import { getSupportTechnologyError } from "@/lib/utils/support-technology";
 
 // Components
@@ -49,6 +50,7 @@ import {
 } from "@/components/assessment-support/assessment-types";
 
 function AssessmentContent() {
+  const timeZone = useDisplayTimeZone();
   const { user, loading } = useAuth();
   const isReadOnly = user?.role === "operations";
   const { toast } = useToast();
@@ -287,21 +289,6 @@ function AssessmentContent() {
     }
   };
 
-  const formatScheduleEST = (isoString: string) => {
-    if (!isoString) return "";
-    const date = new Date(isoString);
-    const datePart = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", 
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    }).format(date);
-    const timePart = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", 
-      hour: "numeric",
-      minute: "numeric",
-      hour12: true,
-    }).format(date);
-    return `${datePart} at ${timePart} EST`;
-  };
 
   const sendEmail = async () => {
     if (!isOutlookConnected) {
@@ -327,8 +314,8 @@ function AssessmentContent() {
       { label: "End Client", value: formData.endClient.trim() },
       { label: "Job Title", value: formData.jobTitle.trim() },
       { label: "Interview Round", value: formData.interviewRound.trim() },
-      { label: "Assessment Received (EST)", value: formData.assessmentReceived },
-      { label: "Assessment Deadline (EST)", value: formData.assessmentDeadline },
+      { label: "Assessment Received", value: formData.assessmentReceived },
+      { label: "Assessment Deadline", value: formData.assessmentDeadline },
       { label: "Assessment Duration", value: formData.assessmentDuration.trim() },
       { label: "Contact Number", value: formData.contactNumber.trim() },
       { label: "Resume", value: formData.resume?.name ?? "" },
@@ -345,12 +332,12 @@ function AssessmentContent() {
     }
 
     const validationNow = new Date();
-    if (!isFutureSupportDateTime(formData.assessmentReceived, validationNow) ||
-        !isFutureSupportDateTime(formData.assessmentDeadline, validationNow) ||
+    if (!isFutureSupportDateTime(formData.assessmentReceived, validationNow, timeZone) ||
+        !isFutureSupportDateTime(formData.assessmentDeadline, validationNow, timeZone) ||
         formData.assessmentDeadline <= formData.assessmentReceived) {
       toast({
         title: "Invalid assessment time",
-        description: "Choose future Eastern times, with the deadline after the received time.",
+        description: "Choose valid future times, with the deadline after the received time.",
         variant: "destructive",
       });
       return;
@@ -413,8 +400,8 @@ function AssessmentContent() {
         });
       }
 
-      const formattedReceived = formatScheduleEST(formData.assessmentReceived);
-      const formattedDeadline = formatScheduleEST(formData.assessmentDeadline);
+      const formattedReceived = formatSupportSchedule(formData.assessmentReceived, timeZone);
+      const formattedDeadline = formatSupportSchedule(formData.assessmentDeadline, timeZone);
 
       const subject = `[Sales] Assessment Support - ${formData.candidateName} - ${formData.jobTitle} - ${formattedReceived}`;
 
@@ -446,11 +433,11 @@ function AssessmentContent() {
 
             <table cellpadding="8" cellspacing="0" border="0" style="width: 100%; max-width: 600px; margin-top: 10px; border-collapse: collapse;">
               <tr>
-                <td style="font-weight: bold; width: 200px; padding: 8px 12px; background-color: #4a6741; color: #fff; border: 1px solid #555;">Assessment Received (EST)</td>
+                <td style="font-weight: bold; width: 200px; padding: 8px 12px; background-color: #4a6741; color: #fff; border: 1px solid #555;">Assessment Received</td>
                 <td style="padding: 8px 12px; background-color: #c5a832; color: #000; font-weight: bold; border: 1px solid #555;">${formattedReceived}</td>
               </tr>
               <tr>
-                <td style="font-weight: bold; padding: 8px 12px; background-color: #2a2a2a; color: #ccc; border: 1px solid #555;">Assessment Deadline (EST)</td>
+                <td style="font-weight: bold; padding: 8px 12px; background-color: #2a2a2a; color: #ccc; border: 1px solid #555;">Assessment Deadline</td>
                 <td style="padding: 8px 12px; background-color: #1a1a1a; color: #ddd; border: 1px solid #555;">${formattedDeadline}</td>
               </tr>
               <tr>
@@ -737,6 +724,7 @@ function AssessmentContent() {
       </Dialog>
 
       <AssessmentDialog
+        timeZone={timeZone}
         isModalOpen={isModalOpen}
         setIsModalOpen={(open) => {
           setIsModalOpen(open);
@@ -751,7 +739,6 @@ function AssessmentContent() {
         handleFileChange={handleFileChange}
         sendEmail={sendEmail}
         isSending={isSending}
-        formatScheduleEST={formatScheduleEST}
       />
     </div>
   );

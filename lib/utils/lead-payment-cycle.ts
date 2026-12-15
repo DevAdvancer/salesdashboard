@@ -127,5 +127,6 @@ export function getPaymentCycleAttribution(payment: Record<string, unknown>, lea
     closedAt: plan.closure?.closedAt ?? (isCurrent ? lead.closedAt : payment.createdAt) as string | undefined,
     isCurrent,
     isRegistration: plan.paymentType === "registration",
+    isNonUpfront: plan.paymentType === "non_upfront" || (!plan.paymentType && payment.status === "non_upfront"),
   };
 }

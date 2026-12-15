@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { DateTimePicker } from "@/components/ui/date-picker";
+import { formatSupportSchedule } from "@/lib/utils/support-schedule";
 import { useMinimumSupportDateTime } from "@/lib/hooks/use-minimum-support-date-time";
 import type { InterviewFormData } from "./interview-types";
 
@@ -32,6 +33,7 @@ function RequiredText({ children }: { children: ReactNode }) {
 const lockedPrefilledInputClassName = "h-8 bg-muted text-muted-foreground";
 
 interface InterviewDialogProps {
+  timeZone: string;
   isModalOpen: boolean;
   setIsModalOpen: (val: boolean) => void;
   formData: InterviewFormData;
@@ -44,10 +46,10 @@ interface InterviewDialogProps {
   ) => void;
   sendEmail: () => void;
   isSending: boolean;
-  formatDateEST: (isoString: string) => string;
 }
 
 export function InterviewDialog({
+  timeZone,
   isModalOpen,
   setIsModalOpen,
   formData,
@@ -57,12 +59,11 @@ export function InterviewDialog({
   handleFileChange,
   sendEmail,
   isSending,
-  formatDateEST,
 }: InterviewDialogProps) {
-  const minDateTime = useMinimumSupportDateTime(isModalOpen);
+  const { minimum: minDateTime, today } = useMinimumSupportDateTime(isModalOpen, timeZone);
   const liveSubject = `[Sales] Interview Support - ${formData.candidateName || "..."} - ${
     formData.technology || "..."
-  } - ${formData.interviewDate ? formatDateEST(formData.interviewDate) : "..."}`;
+  } - ${formData.interviewDate ? formatSupportSchedule(formData.interviewDate, timeZone) : "..."}`;
 
   return (
     <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
@@ -108,10 +109,11 @@ export function InterviewDialog({
             <div className="col-span-2 border rounded-md overflow-hidden">
               <div className="grid grid-cols-[200px_1fr] text-sm">
                 <div className="p-3 bg-muted font-semibold border-b">
-                  <RequiredText>Date & Time (24-hour, ET)</RequiredText>
+                  <RequiredText>Date & Time (24-hour, {timeZone})</RequiredText>
                 </div>
                 <div className="p-2 border-b">
                   <DateTimePicker
+                    today={today}
                     value={formData.interviewDate}
                     min={minDateTime}
                     hourFormat="24"

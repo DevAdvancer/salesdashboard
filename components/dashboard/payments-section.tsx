@@ -225,8 +225,8 @@ export function PaymentsSection({
       // can't corrupt the company total.
       const leadAmount = amounts.total;
       const upfront = amounts.upfront;
-      // Remaining = contract total - upfront - followup collections.
-      const remaining = Math.max(0, leadAmount - upfront - followupsCollected);
+      // Registration is still paid toward the contract balance.
+      const remaining = Math.max(0, leadAmount - upfront - followupsCollected - amounts.registrations);
       ex.total += leadAmount;
       ex.upfront += upfront;
       ex.remaining += remaining;
@@ -338,12 +338,12 @@ export function PaymentsSection({
                     <th className="py-2 px-4 font-medium text-right">
                       Records
                     </th>
-                    <th className="py-2 px-4 font-medium text-right">Total</th>
+                    <th className="py-2 px-4 font-medium text-right">Contract value</th>
                     <th className="py-2 px-4 font-medium text-right">
                       Upfront
                     </th>
                     <th className="py-2 px-4 font-medium text-right">
-                      Pending
+                      Follow-ups, BGC &amp; Other
                     </th>
                     <th className="py-2 pl-4 font-medium text-right">
                       Remaining
@@ -404,7 +404,7 @@ export function PaymentsSection({
                   </tr>
                   <tr className="border-t-2 border-[var(--hairline)] font-bold text-emerald-700">
                     <td colSpan={3} className="py-2 pr-4">
-                      Total Revenue (Upfront + Pending + Technical)
+                      Total Revenue (excluding registrations)
                     </td>
                     <td className="py-2 px-4 text-right tabular-nums">
                       {currencyFormatter.format(

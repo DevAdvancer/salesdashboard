@@ -199,3 +199,24 @@ test('October includes November 2 until Eastern midnight, and its label uses the
   expect(report.monthLabel).toBe('2026-10 (2026-10-02 → 2026-11-02)');
   expect(report.result.rows.flatMap(team => team.agents).find(agent => agent.userId === 'agent')).toMatchObject({ achieved: 100 });
 });
+
+test('registration and non-upfront closures stay visible while the report and popup total only revenue', async () => {
+  const createdAt = '2026-10-05T12:00:00Z';
+  mockFinancialRows = ['registration', 'upfront', 'non_upfront'].map((paymentType, index) => {
+    const amount = [199, 1500, 0][index];
+    const status = amount ? 'fully_paid' : 'non_upfront';
+    return { leadId: 'lead', status, createdAt, paymentPlan: JSON.stringify({ paymentType, upfrontAmount: amount }),
+      updates: JSON.stringify([{ amount, status, actorId: 'agent', createdAt }]) };
+  });
+  const { getTargetReportAction } = await import('@/app/actions/target-report');
+  const { getAgentPaymentDetailsAction } = await import('@/app/actions/agent-payment-details');
+  const args = { actorId: 'viewer', monthKey: '2026-10' };
+  const report = async () => (await getTargetReportAction(args)).result.rows.flatMap(team => team.agents).find(a => a.userId === 'agent');
+  expect(await report()).toMatchObject({ achieved: 1500, closures: 2 });
+  const detail = await getAgentPaymentDetailsAction({ ...args, agentId: 'agent' });
+  expect(detail).toMatchObject({ totalAmount: 1500, upfrontTotal: 1500, registrationTotal: 199,
+    registrations: [{ amount: 199 }], nonUpfront: [{ amount: 0 }] });
+  mockFollowupRows = [{ leadId: 'lead', status: 'registration', amount: 99, date: '2026-10-07', creditedAgentId: 'agent' }];
+  expect(await report()).toMatchObject({ achieved: 1500, closures: 3 });
+  expect(await getAgentPaymentDetailsAction({ ...args, agentId: 'agent' })).toMatchObject({ totalAmount: 1500, registrationTotal: 298 });
+});

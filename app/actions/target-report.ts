@@ -25,7 +25,7 @@ import { getTechnicalPaymentTotalsByUserAction } from "@/app/actions/technical-p
 import { getCurrentEasternIsoDate } from "@/lib/utils/eastern-date";
 import { computeAgentStatsForDate } from "@/lib/server/stats-aggregator";
 import { listTargetReportContributors } from '@/lib/server/target-report-contributors';
-import { targetRegistrationCounter } from "@/lib/server/target-report-closures";
+import { targetClosureCounter } from "@/lib/server/target-report-closures";
 import { targetReportBranchOwners } from '@/lib/server/target-report-branch-owners';
 import { targetReportBranchSplits } from '@/lib/utils/target-report-branch-splits';
 import { paymentsByLead, targetUpfrontAmounts } from '@/lib/utils/target-payment-attribution';
@@ -260,7 +260,7 @@ export async function getTargetReportAction(input: {
   const bgcByAgentId: Record<string, number> = {};
   const otherByAgentId: Record<string, number> = {};
   const readableSet = new Set(readableAgentIds);
-  const { closuresByUserId, recordRegistration } = targetRegistrationCounter(readableSet);
+  const { closuresByUserId, recordClosure } = targetClosureCounter(readableSet);
   
   const docs = await listAllDocuments<Record<string, unknown>>({
     databases,
@@ -304,10 +304,13 @@ export async function getTargetReportAction(input: {
     if (amount === 0) continue;
 
     const targetAgentId = followupPaymentRecipient(doc, followupLeadById.get(leadId));
+    if (doc.status === 'registration') {
+      if (amount > 0) recordClosure(targetAgentId);
+      continue;
+    }
     if (!targetAgentId && isIndependentFollowup(leadId)) { unassignedFollowupsAmount += amount; continue; }
     if (!targetAgentId || !readableSet.has(targetAgentId)) continue;
     
-    if (doc.status === 'registration' && amount > 0) recordRegistration(targetAgentId);
     followupsByAgentId[targetAgentId] = (followupsByAgentId[targetAgentId] ?? 0) + amount;
     if (followupsPaymentCategory(leadId) === 'other') {
       otherByAgentId[targetAgentId] = (otherByAgentId[targetAgentId] ?? 0) + amount;
@@ -356,7 +359,7 @@ export async function getTargetReportAction(input: {
     const leadId = cp.leadId as string;
     const lead = cpLeadById.get(leadId) ?? {};
 
-    const agentTotals = targetUpfrontAmounts({ payment: cp, lead, onRegistration: recordRegistration,
+    const agentTotals = targetUpfrontAmounts({ payment: cp, lead, onRegistration: recordClosure, onNonUpfront: recordClosure,
       from: leadsAndPaymentsFromIso, to: leadsAndPaymentsToIso, contributorIds, followups: receiptsByLead.get(leadId) ?? [] });
     for (const [agentId, amount] of agentTotals) {
       if (amount !== 0 && readableSet.has(agentId)) {

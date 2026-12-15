@@ -24,12 +24,12 @@ export interface AgentPaymentDetail {
   candidateName: string;
   amount: number;
   leadId: string;
-  /** "upfront" | "technical" | "followup" */
-  category: "registration" | "upfront" | "technical" | "followup" | "bgc" | "other";
+  category: "non_upfront" | "registration" | "upfront" | "technical" | "followup" | "bgc" | "other";
 }
 
 export interface AgentPaymentDetailsResult {
   agentName: string;
+  nonUpfront: AgentPaymentDetail[];
   registrations: AgentPaymentDetail[];
   registrationTotal: number;
   upfront: AgentPaymentDetail[];
@@ -185,6 +185,7 @@ export async function getAgentPaymentDetailsAction(input: {
 
 
   // ── 3.  Followup payments ─────────────────────────────────────────────
+  const nonUpfront: AgentPaymentDetail[] = [];
   const registrations: AgentPaymentDetail[] = [];
   const followupDetails: AgentPaymentDetail[] = [];
   const followupDocs = await listAllDocuments<Record<string, unknown>>({
@@ -290,16 +291,17 @@ export async function getAgentPaymentDetailsAction(input: {
     const leadId = cp.leadId as string;
     const lead = cpLeadById.get(leadId) ?? {};
 
-    let registrationAmount = 0;
     const amounts = targetUpfrontAmounts({ payment: cp, lead,
+      onNonUpfront(agentId) {
+        if (agentId === input.agentId) nonUpfront.push({ candidateName: parseLeadName(lead), amount: 0, leadId, category: 'non_upfront' });
+      },
       onRegistration(agentId, amount) {
         if (agentId !== input.agentId) return;
-        registrationAmount = amount;
         registrations.push({ candidateName: parseLeadName(lead), amount, leadId, category: 'registration' });
       },
       from: leadsAndPaymentsFromIso, to: leadsAndPaymentsToIso, contributorIds,
       followups: receiptsByLead.get(leadId) ?? [] });
-    const totalForLead = (amounts.get(input.agentId) ?? 0) - registrationAmount;
+    const totalForLead = amounts.get(input.agentId) ?? 0;
     if (totalForLead !== 0) {
       upfrontDetails.push({ candidateName: parseLeadName(lead), amount: totalForLead, leadId, category: 'upfront' });
     }
@@ -364,6 +366,7 @@ export async function getAgentPaymentDetailsAction(input: {
 
   return {
     agentName,
+    nonUpfront,
     registrations,
     registrationTotal,
     upfront: upfrontDetails,
@@ -372,7 +375,7 @@ export async function getAgentPaymentDetailsAction(input: {
     bgcTotal,
     other,
     otherTotal,
-    totalAmount: registrationTotal + upfrontTotal + technicalAndFollowupsTotal + bgcTotal + otherTotal,
+    totalAmount: upfrontTotal + technicalAndFollowupsTotal + bgcTotal + otherTotal,
     upfrontTotal,
     technicalAndFollowupsTotal,
   };

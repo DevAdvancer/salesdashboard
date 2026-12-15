@@ -32,6 +32,7 @@ function RequiredText({ children }: { children: ReactNode }) {
 const lockedPrefilledInputClassName = "h-8 bg-muted text-muted-foreground";
 
 interface MockDialogProps {
+  timeZone: string;
   isModalOpen: boolean;
   setIsModalOpen: (val: boolean) => void;
   formData: MockFormData;
@@ -43,6 +44,7 @@ interface MockDialogProps {
 }
 
 export function MockDialog({
+  timeZone,
   isModalOpen,
   setIsModalOpen,
   formData,
@@ -52,7 +54,7 @@ export function MockDialog({
   sendEmail,
   isSending,
 }: MockDialogProps) {
-  const minDateTime = useMinimumSupportDateTime(isModalOpen);
+  const { minimum: minDateTime, today } = useMinimumSupportDateTime(isModalOpen, timeZone);
   return (
     <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
@@ -171,8 +173,9 @@ export function MockDialog({
             </div>
 
             <div className="col-span-2 md:col-span-1">
-              <Label htmlFor="schedule">Schedule (24-hour, ET)</Label>
+              <Label htmlFor="schedule">Schedule (24-hour, {timeZone})</Label>
               <DateTimePicker
+                today={today}
                 id="schedule"
                 min={minDateTime}
                 hourFormat="24"
