@@ -16,84 +16,40 @@ const dateFormatter = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_
   day: "2-digit",
 });
 
-export interface PaymentsReportSidebarProps {
-  rows: PaymentsReportRow[];
+export function summarizeReport(rows: PaymentsReportRow[]) {
+  const statuses = { fully_paid: 0, partially_paid: 0, not_paid: 0, non_upfront: 0, refunded: 0 };
+  let amountPaid = 0;
+  let amountPaidCount = 0;
+  let registrations = 0;
+  let totalAmount = 0;
+  let pendingAmount = 0;
+  let mostRecent: { at: string; company: string } | null = null;
+  for (const row of rows) {
+    statuses[row.status]++;
+    amountPaid += row.upfrontReceived;
+    if (row.upfrontReceived > 0) amountPaidCount++;
+    registrations += row.registrationReceived;
+    totalAmount += row.leadAmount;
+    // Paid already includes the registration and later collections.
+    pendingAmount += Math.max(0, row.leadAmount - (row.totalPaid ?? 0));
+    const at = row.lastUpdate?.createdAt ?? row.createdAt;
+    if (at && (!mostRecent || new Date(at) > new Date(mostRecent.at))) {
+      mostRecent = { at, company: row.company || "Unknown" };
+    }
+  }
+  return { statuses, amountPaid, amountPaidCount, registrations, totalAmount, pendingAmount, mostRecent, count: rows.length };
 }
 
-export function PaymentsReportSidebar({ rows }: PaymentsReportSidebarProps) {
-  const stats = useMemo(() => {
-    let fullyPaid = 0;
-    let partiallyPaid = 0;
-    let notPaid = 0;
-    let amountPaid = 0;
-    let amountPaidCount = 0;
-    let totalAmount = 0;
-    let mostRecent: { at: string; company: string } | null = null;
-
-    for (const r of rows) {
-      if (r.status === "fully_paid") fullyPaid++;
-      else if (r.status === "partially_paid") partiallyPaid++;
-      else notPaid++;
-
-      // "Paid" is derived from the planned `upfrontAmount` on the payment
-      // plan, not from the running sum of update `amount` values. The update
-      // history is unreliable after a payment is edited (entries get
-      // re-summed / double-counted), which inflated the total to values like
-      // 25499.99. The upfront amount is set once at plan creation and is the
-      // stable source of truth for collected revenue.
-      const rowUpfront =
-        typeof r.paymentPlan?.upfrontAmount === "number" &&
-        Number.isFinite(r.paymentPlan.upfrontAmount)
-          ? r.paymentPlan.upfrontAmount
-          : 0;
-      amountPaid += rowUpfront;
-      if (rowUpfront > 0) amountPaidCount += 1;
-      totalAmount += r.leadAmount;
-
-      const lastAt = r.lastUpdate?.createdAt ?? r.createdAt;
-      if (lastAt && (!mostRecent || new Date(lastAt) > new Date(mostRecent.at))) {
-        mostRecent = { at: lastAt, company: r.company || "Unknown" };
-      }
-    }
-
-    return {
-      fullyPaid,
-      partiallyPaid,
-      notPaid,
-      amountPaid,
-      amountPaidCount,
-      totalAmount,
-      outstanding: Math.max(totalAmount - amountPaid, 0),
-      mostRecent,
-      total: rows.length,
-    };
-  }, [rows]);
-
+export function PaymentsReportSidebar({ stats }: { stats: ReturnType<typeof summarizeReport> }) {
   const breakdown = useMemo(() => {
-    const total = Math.max(stats.total, 1);
+    const total = Math.max(stats.count, 1);
     return [
-      {
-        key: "fully_paid",
-        label: "Fully Paid",
-        value: stats.fullyPaid,
-        pct: Math.round((stats.fullyPaid / total) * 100),
-        tone: "bg-emerald-500",
-      },
-      {
-        key: "partially_paid",
-        label: "Partially Paid",
-        value: stats.partiallyPaid,
-        pct: Math.round((stats.partiallyPaid / total) * 100),
-        tone: "bg-amber-500",
-      },
-      {
-        key: "not_paid",
-        label: "Not Paid",
-        value: stats.notPaid,
-        pct: Math.round((stats.notPaid / total) * 100),
-        tone: "bg-zinc-400",
-      },
-    ];
+      { key: "fully_paid", label: "Fully Paid", value: stats.statuses.fully_paid, tone: "bg-emerald-500" },
+      { key: "partially_paid", label: "Partially Paid", value: stats.statuses.partially_paid, tone: "bg-amber-500" },
+      { key: "not_paid", label: "Not Paid", value: stats.statuses.not_paid, tone: "bg-zinc-400" },
+      { key: "non_upfront", label: "Non-Upfront", value: stats.statuses.non_upfront, tone: "bg-sky-500" },
+      { key: "refunded", label: "Refunded", value: stats.statuses.refunded, tone: "bg-rose-500" },
+    ].map(item => ({ ...item, pct: Math.round((item.value / total) * 100) }));
   }, [stats]);
 
   return (
@@ -119,12 +75,18 @@ export function PaymentsReportSidebar({ rows }: PaymentsReportSidebarProps) {
             icon={<CheckCircle2 className="h-4 w-4" />}
             label="Upfront (collected)"
             value={currency.format(stats.amountPaid)}
-            sub={`${stats.amountPaidCount} of ${stats.total} record${
-              stats.total === 1 ? "" : "s"
+            sub={`${stats.amountPaidCount} of ${stats.count} record${
+              stats.count === 1 ? "" : "s"
             }`}
           />
           <SidebarStat
             icon={<CheckCircle2 className="h-4 w-4" />}
+            label="Registrations"
+            value={currency.format(stats.registrations)}
+            sub="Excluded from revenue"
+          />
+          <SidebarStat
+            icon={<Clock className="h-4 w-4" />}
             label="Most recent activity"
             value={
               stats.mostRecent

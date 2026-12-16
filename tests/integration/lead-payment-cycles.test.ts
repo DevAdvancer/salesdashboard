@@ -78,6 +78,9 @@ describe('closure payment cycles', () => {
       mockDocs.set('reg-' + leadId, { $id: 'reg-' + leadId, leadId, amount: 99, status: 'registration',
         creditedAgentId: 'admin', date: '2026-08-25', createdAt });
     }
+    expect((await listPaymentsReportAction({ actorId: 'admin' }))[0]).toMatchObject({
+      paymentType: 'registration', totalPaid: 1699, upfrontReceived: 1500, registrationReceived: 199,
+    });
     const rows = await listAllPaymentInsightsAction('admin');
     expect(rows.find(row => row.leadId === 'lead')).toMatchObject({ totalPaid: 1699, upfrontReceived: 1500, registrationReceived: 199 });
     expect(rows.map(dashboardPaymentAmounts).reduce((sum, row) => sum + row.upfront + row.followups, 0)).toBe(1500);

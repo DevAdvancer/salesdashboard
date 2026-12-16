@@ -373,7 +373,7 @@ export async function listAllPaymentInsightsAction(actorId: string, dateFrom?: s
               : (typeof doc.$createdAt === "string" ? doc.$createdAt : new Date().toISOString()),
           });
         }
-        if (received.amount === 0) continue;
+        if (received.amount === 0 && received.registration === 0) continue;
         isReceiptOnly = true;
       }
     }
@@ -711,15 +711,24 @@ export async function listPaymentsReportAction(input: {
       continue;
     }
 
-    // Sum the `amount` of every update. This is the running total actually
-    // collected so far across every status change on this record.
-    let totalPaid = 0;
+    // Legacy plans may only identify non-upfront at the initial closure.
+    const paymentType = paymentPlan.paymentType ??
+      (status === "non_upfront" || updates.at(-1)?.status === "non_upfront" ? "non_upfront" : "upfront");
+    // The range selects contracts by closure. Include receipts across each selected cycle.
+    const receipts = dashboardUpfrontReceipts(updates, null, null, paymentType === "registration");
+
+    // Unpaid plans may carry a suggested initial amount. Only include actual
+    // receipts and signed follow-up adjustments in the paid balance.
+    let totalPaid = receipts.amount + receipts.registration;
     let paidUpdateCount = 0;
-    for (const u of updates) {
-      if (typeof u?.amount === "number" && Number.isFinite(u.amount)) {
-        totalPaid += u.amount;
-        paidUpdateCount += 1;
+    for (const update of updates) {
+      if (typeof update.amount !== "number" || !Number.isFinite(update.amount)) continue;
+      if (update.sourceFollowupId) {
+        totalPaid += update.amount;
+      } else if (!["fully_paid", "partially_paid", "refunded"].includes(update.status)) {
+        continue;
       }
+      paidUpdateCount++;
     }
 
     rows.push({
@@ -732,6 +741,9 @@ export async function listPaymentsReportAction(input: {
       closedAt,
       status,
       paymentPlan,
+      paymentType,
+      upfrontReceived: receipts.amount,
+      registrationReceived: receipts.registration,
       leadAmount: paymentPlan.closure?.leadAmount ?? leadAmountMap.get(leadId) ?? 0,
       totalPaid: paidUpdateCount > 0 ? totalPaid : null,
       paidUpdateCount,

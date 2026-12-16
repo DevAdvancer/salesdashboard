@@ -470,6 +470,22 @@ describe("client payment amount persistence and report", () => {
     expect(parsed[0].amount).toBeNull();
   });
 
+  it("recognizes legacy non-upfront closures and ignores unpaid plan amounts", async () => {
+    mockGetDocument.mockResolvedValueOnce({ $id: "admin-1", role: "admin", branchIds: [] });
+    const createdAt = "2026-12-15T15:00:00Z";
+    mockListDocuments.mockResolvedValueOnce({ documents: [
+      { $id: "legacy", leadId: "a", createdAt, paymentPlan: "{}", status: "fully_paid",
+        updates: JSON.stringify([{ status: "fully_paid", amount: 100, sourceFollowupId: "f", createdAt },
+          { status: "non_upfront", createdAt }]) },
+      { $id: "unpaid", leadId: "b", createdAt, paymentPlan: '{"upfrontAmount":500}', status: "not_paid",
+        updates: JSON.stringify([{ status: "not_paid", amount: 500, createdAt }]) },
+    ] }).mockResolvedValueOnce({ documents: [] });
+    const { listPaymentsReportAction } = await import("@/app/actions/client-payments/insights");
+    const rows = await listPaymentsReportAction({ actorId: "admin-1" });
+    expect(rows[0]).toMatchObject({ paymentType: "non_upfront", upfrontReceived: 0, totalPaid: 100 });
+    expect(rows[1]).toMatchObject({ paymentType: "upfront", upfrontReceived: 0, totalPaid: null });
+  });
+
   it("returns report rows with lastUpdate from listPaymentsReportAction", async () => {
     mockGetDocument.mockResolvedValueOnce({
       $id: "admin-1",

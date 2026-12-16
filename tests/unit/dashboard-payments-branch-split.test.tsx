@@ -49,3 +49,17 @@ test('registration is excluded from revenue and still reduces the remaining cont
   expect(screen.getByText('Grand total').closest('tr')?.lastElementChild).toHaveTextContent('$301');
   expect(screen.queryByText('$1,699')).not.toBeInTheDocument();
 });
+
+test('registration receipts from both sources stay separate under company filters', async () => {
+  const rows = [
+    { ...records[0], registrationReceived: 199, upfrontReceived: 0, followupsTotal: 0, isReceiptOnly: true, receiptDate: '2026-12-15' },
+    { ...records[1], followupsTotal: 250, followupsPayments: [{ status: 'registration', amount: 200 }, { status: 'paid', amount: 50 }] },
+  ] as PaymentInsightRecord[];
+  render(<PaymentsSection records={rows} isLoading={false} />);
+  expect(screen.getByText('Grand total').closest('tr')?.cells[3].textContent).toBe('$399');
+  expect(screen.getByRole('cell', { name: 'Vizva INC' }).closest('tr')?.cells[3].textContent).toBe('$199');
+  expect(screen.getByText(/Total Revenue/).closest('tr')?.lastElementChild).toHaveTextContent('$350');
+  await selectCrmOption(screen.getByLabelText('Filter by company'), 'Vizva INC');
+  expect(screen.getByText('Grand total').closest('tr')?.cells[3].textContent).toBe('$199');
+  expect(screen.getByText(/Total Revenue/).closest('tr')?.lastElementChild).toHaveTextContent('$0');
+});

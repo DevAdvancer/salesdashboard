@@ -250,6 +250,9 @@ export interface AdminClientHistoryRow {
 }
 
 export interface PaymentsReportRow {
+    paymentType: NonNullable<ClientPaymentPlan["paymentType"]>;
+    upfrontReceived: number;
+    registrationReceived: number;
     $id: string;
     leadId: string;
     company: string;
@@ -269,12 +272,9 @@ export interface PaymentsReportRow {
         } | null;
     /** Total amount to be paid for this lead, from the lead form. */
     leadAmount: number;
-    /**
-     * Sum of every update's `amount` field on this record (i.e. the running
-     * total actually collected so far). Null when no update carried an amount.
-     */
+    /** Net receipts including registration and reconciled follow-ups. */
     totalPaid: number | null;
-    /** Number of updates on this record that carried an `amount`. */
+    /** Number of monetary updates included in the paid balance. */
     paidUpdateCount: number;
     createdAt: string;
 }

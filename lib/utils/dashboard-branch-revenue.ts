@@ -24,6 +24,7 @@ export function dashboardUpfrontReceipts(updates: ClientPaymentUpdate[], from?: 
     const day = paymentBusinessDate(update.paymentDate || update.createdAt);
     if (!day || (from && day < from.slice(0, 10)) || (to && day > to.slice(0, 10))) continue;
     if (isRegistrationReceipt(isRegistration, index, updates.length, update.status)) {
+      date ||= day;
       registration += update.amount;
       continue;
     }
@@ -35,11 +36,13 @@ export function dashboardUpfrontReceipts(updates: ClientPaymentUpdate[], from?: 
 const wholeDollars = (amount: number) => Math.round(Number.isFinite(amount) ? amount : 0);
 export function dashboardPaymentAmounts(record: Payment) {
   const eligible = !record.isFollowupOnly && !isClientExcludedStatus(record.leadStatus);
-  const registrations = record.isReceiptOnly ? 0 : (record.followupsPayments ?? []).reduce(
-    (sum, receipt) => receipt.status === 'registration' ? sum + receipt.amount : sum, 0);
+  const registrationReceipts = record.isReceiptOnly ? [] :
+    (record.followupsPayments ?? []).filter(receipt => receipt.status === 'registration');
+  const registrations = registrationReceipts.reduce((sum, receipt) => sum + receipt.amount, 0);
   return { total: eligible && !record.isReceiptOnly ? wholeDollars(record.leadAmount || 0) : 0,
     upfront: eligible && Number.isFinite(record.upfrontReceived) ? record.upfrontReceived || 0 : 0,
     followups: (Number.isFinite(record.followupsTotal) ? record.followupsTotal || 0 : 0) - registrations,
+    registrationCount: registrationReceipts.length + (record.registrationReceived ? 1 : 0),
     registrations: registrations + (record.registrationReceived || 0),
     count: eligible && !record.isReceiptOnly ? 1 : 0 };
 }
@@ -64,4 +67,56 @@ export function dashboardBranchRevenue(records: Payment[], technical: Array<{ br
   }
   for (const payment of technical) add(payment.branchId, Number(payment.amount) || 0);
   return { totals, unassigned };
+}
+
+/** Known company values that the dashboard should offer as filter chips. */
+export const KNOWN_COMPANIES = [
+  "Silverspace INC",
+  "Vizva INC",
+  "Flawless-ED",
+] as const;
+export function normalizeCompanyKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^\w\s]/g, " ")
+    .replace(/\s+/g, " ");
+}
+
+function canonicalCompanyName(value: string): string {
+  const normalized = normalizeCompanyKey(value);
+  const known = KNOWN_COMPANIES.find(
+    (company) => normalizeCompanyKey(company) === normalized,
+  );
+  return known ?? value.trim();
+}
+
+function emptyTotals() {
+  return { total: 0, upfront: 0, pending: 0, registrations: 0, registrationCount: 0, remaining: 0, count: 0 };
+}
+
+export function summarizePayments(records: (Payment & { company: string })[]) {
+  const companies = new Map<string, ReturnType<typeof emptyTotals> & { company: string }>();
+  const grandTotals = emptyTotals();
+  for (const record of records) {
+    const company = canonicalCompanyName(record.company || '') || 'Unspecified';
+    const key = normalizeCompanyKey(company);
+    const row = companies.get(key) ?? { company, ...emptyTotals() };
+    const amounts = dashboardPaymentAmounts(record);
+    // Receipts on older contracts contribute cash without opening a new balance.
+    const remaining = amounts.count
+      ? Math.max(0, amounts.total - amounts.upfront - amounts.followups - amounts.registrations)
+      : 0;
+    for (const target of [row, grandTotals]) {
+      target.count += amounts.count;
+      target.total += amounts.total;
+      target.upfront += amounts.upfront;
+      target.pending += amounts.followups;
+      target.registrations += amounts.registrations;
+      target.registrationCount += amounts.registrationCount;
+      target.remaining += remaining;
+    }
+    companies.set(key, row);
+  }
+  return { displayRows: [...companies.values()].sort((a, b) => b.total - a.total), grandTotals };
 }

@@ -21,8 +21,14 @@ import {
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { DateRangePicker } from "@/components/ui/date-picker";
-import { PaymentsReportSidebar } from "./payments-report-sidebar";
+import { PaymentsReportSidebar, summarizeReport } from "./payments-report-sidebar";
 import { getTodayEst } from "@/lib/utils/est-date";
+
+const PAYMENT_TYPES = {
+  upfront: "Upfront",
+  non_upfront: "Non-Upfront",
+  registration: "Registration",
+} satisfies Record<PaymentsReportRow["paymentType"], string>;
 
 type StatusFilter = "all" | "partially_paid" | "fully_paid";
 
@@ -53,6 +59,7 @@ function statusBadgeVariant(status: string) {
 }
 
 function statusLabel(status: string) {
+  if (status === "non_upfront") return "Non-Upfront";
   if (status === 'refunded') return 'Refunded';
   if (status === "fully_paid") return "Fully Paid";
   if (status === "partially_paid") return "Partially Paid";
@@ -67,6 +74,7 @@ export function PaymentsReportDashboard({ user }: { user: User }) {
     const todayStr = getTodayEst();
     return { from: todayStr, to: todayStr };
   });
+  const [typeFilter, setTypeFilter] = useState("all");
   const [agentFilter, setAgentFilter] = useState<string>("all");
   const [companySearch, setCompanySearch] = useState("");
   const [loading, setLoading] = useState(true);
@@ -125,6 +133,9 @@ export function PaymentsReportDashboard({ user }: { user: User }) {
     if (filter !== "all") {
       result = result.filter((r) => r.status === filter);
     }
+    if (typeFilter !== "all") {
+      result = result.filter((r) => r.paymentType === typeFilter);
+    }
     if (agentFilter !== "all") {
       result = result.filter((r) => r.agentId === agentFilter);
     }
@@ -135,44 +146,14 @@ export function PaymentsReportDashboard({ user }: { user: User }) {
       );
     }
     return result;
-  }, [sorted, filter, agentFilter, companySearch]);
+  }, [sorted, filter, typeFilter, agentFilter, companySearch]);
 
-  const summary = useMemo(() => {
-    let amountPaid = 0;
-    let amountPaidCount = 0;
-    let totalAmount = 0;
-    let totalUpfront = 0;
-    let totalPaidSum = 0;
-    for (const r of filtered) {
-      const rowPaid = r.totalPaid ?? 0;
-      totalPaidSum += rowPaid;
-      
-      const rowUpfront =
-        typeof r.paymentPlan?.upfrontAmount === "number" &&
-        Number.isFinite(r.paymentPlan.upfrontAmount)
-          ? r.paymentPlan.upfrontAmount
-          : 0;
-      amountPaid += rowUpfront;
-      if (rowUpfront > 0) amountPaidCount += 1;
-      
-      totalUpfront += rowUpfront;
-      totalAmount += r.leadAmount;
-    }
-    return {
-      count: filtered.length,
-      amountPaid,
-      amountPaidCount,
-      totalAmount,
-      totalUpfront,
-      totalPaidSum,
-      pendingAmount: totalAmount - totalUpfront,
-    };
-  }, [filtered]);
+  const summary = useMemo(() => summarizeReport(filtered), [filtered]);
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[280px_1fr]">
-      <PaymentsReportSidebar rows={rows} />
-      <div className="space-y-6">
+    <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)]">
+      <PaymentsReportSidebar stats={summary} />
+      <div className="min-w-0 space-y-6">
         <Card>
           <CardHeader className="space-y-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -196,7 +177,21 @@ export function PaymentsReportDashboard({ user }: { user: User }) {
                 </div>
                 <div className="w-full sm:w-48">
                   <CrmSelect
+                    aria-label="Payment type"
+                    className="h-9 w-full"
+                    value={typeFilter}
+                    onChange={(event) => setTypeFilter(event.target.value)}
+                    disabled={loading}>
+                    <option value="all">All Payment Types</option>
+                    {Object.entries(PAYMENT_TYPES).map(([key, label]) => (
+                      <option key={key} value={key}>{label}</option>
+                    ))}
+                  </CrmSelect>
+                </div>
+                <div className="w-full sm:w-48">
+                  <CrmSelect
                     className="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                    aria-label="Agent"
                     value={agentFilter}
                     onChange={(e) => setAgentFilter(e.target.value)}
                     disabled={loading}
@@ -245,7 +240,7 @@ export function PaymentsReportDashboard({ user }: { user: User }) {
               Date range filters the report by client closing date.
             </p>
 
-            <div className="grid gap-3 md:grid-cols-4">
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
               <Card>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm font-medium text-muted-foreground">
@@ -290,6 +285,19 @@ export function PaymentsReportDashboard({ user }: { user: User }) {
               <Card>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm font-medium text-muted-foreground">
+                    Registrations
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <p className="text-2xl font-semibold text-violet-600 dark:text-violet-300">
+                    {currency.format(summary.registrations)}
+                  </p>
+                  <p className="text-xs text-muted-foreground">Excluded from revenue</p>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm font-medium text-muted-foreground">
                     Pending Amount
                   </CardTitle>
                 </CardHeader>
@@ -298,7 +306,7 @@ export function PaymentsReportDashboard({ user }: { user: User }) {
                     {currency.format(summary.pendingAmount)}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    Total Amount - Upfront Amount
+                    Balance after all payments
                   </p>
                 </CardContent>
               </Card>
@@ -311,8 +319,10 @@ export function PaymentsReportDashboard({ user }: { user: User }) {
                     <TableHead>Company</TableHead>
                     <TableHead>Legal Name</TableHead>
                     <TableHead>Agent</TableHead>
+                    <TableHead>Payment Type</TableHead>
                     <TableHead className="text-right">Total</TableHead>
                     <TableHead className="text-right">Upfront</TableHead>
+                    <TableHead className="text-right">Registration</TableHead>
                     <TableHead className="text-right">Paid</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Closed Date</TableHead>
@@ -325,7 +335,7 @@ export function PaymentsReportDashboard({ user }: { user: User }) {
                   {loading ? (
                     <TableRow>
                       <TableCell
-                        colSpan={10}
+                        colSpan={13}
                         className="text-center text-sm text-muted-foreground">
                         Loading payments report…
                       </TableCell>
@@ -333,7 +343,7 @@ export function PaymentsReportDashboard({ user }: { user: User }) {
                   ) : rows.length === 0 ? (
                     <TableRow>
                       <TableCell
-                        colSpan={10}
+                        colSpan={13}
                         className="text-center text-sm text-muted-foreground">
                         No payment records found.
                       </TableCell>
@@ -341,7 +351,7 @@ export function PaymentsReportDashboard({ user }: { user: User }) {
                   ) : filtered.length === 0 ? (
                     <TableRow>
                       <TableCell
-                        colSpan={10}
+                        colSpan={13}
                         className="text-center text-sm text-muted-foreground">
                         No records for the selected filter.
                       </TableCell>
@@ -369,11 +379,15 @@ export function PaymentsReportDashboard({ user }: { user: User }) {
                         <TableCell>
                           {row.agentName || "—"}
                         </TableCell>
+                        <TableCell className="whitespace-nowrap">{PAYMENT_TYPES[row.paymentType]}</TableCell>
                         <TableCell className="text-right font-medium">
                           {currency.format(row.leadAmount)}
                         </TableCell>
                         <TableCell className="text-right">
-                          {currency.format(row.paymentPlan.upfrontAmount)}
+                          {currency.format(row.upfrontReceived)}
+                        </TableCell>
+                        <TableCell className="text-right text-violet-600 dark:text-violet-300">
+                          {currency.format(row.registrationReceived)}
                         </TableCell>
                         <TableCell className="text-right font-medium">
                           {currency.format(row.totalPaid ?? 0)}
