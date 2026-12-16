@@ -71,6 +71,7 @@ import {
 import { getErrorMessage } from "@/lib/utils";
 import { parseLeadActionError } from "@/lib/utils/lead-action-error";
 import { getLeadAction } from "@/app/actions/lead/queries";
+import { leadDetailRedirect } from "@/lib/utils/client-history";
 
 // Extracted components
 import { LeadInfoCard } from "@/components/leads/detail/lead-info-card";
@@ -146,7 +147,7 @@ function LeadDetailContent() {
   // Data loading callbacks
   // ---------------------------------------------------------------------------
 
-  const loadLead = useCallback(async () => {
+  const loadLead = useCallback(async (signal?: AbortSignal) => {
     if (!user) return;
 
     try {
@@ -154,10 +155,11 @@ function LeadDetailContent() {
       setError(null);
       // Invalidate React Query cache so we get fresh data
       queryClient.invalidateQueries({ queryKey: queryKeys.leads.detail(leadId) });
-      const fetchedLead = await getLeadAction(leadId, user.$id);
-
-      if (fetchedLead.isClosed && !isNotInterestedStatus(fetchedLead.status)) {
-        router.push(`/client/${leadId}`);
+      const fetchedLead = await getLeadAction(leadId, user.$id, { fresh: true });
+      if (signal?.aborted) return;
+      const redirect = leadDetailRedirect("leads", fetchedLead);
+      if (redirect) {
+        router.replace(redirect);
         return;
       }
 
@@ -166,14 +168,16 @@ function LeadDetailContent() {
       const idsToFetch = [fetchedLead.ownerId];
       if (fetchedLead.assignedToId) idsToFetch.push(fetchedLead.assignedToId);
       const names = await getUsersNamesAction(idsToFetch);
+      if (signal?.aborted) return;
       setMetaNames(names);
     } catch (err: unknown) {
+      if (signal?.aborted) return;
       logger.error("Error loading lead:", err);
       setError(getErrorMessage(err, "Failed to load lead"));
-    } finally {
-      setIsLoading(false);
     }
-  }, [leadId, user, queryClient]);
+    // Keep the loader mounted while a redirect is pending.
+    setIsLoading(false);
+  }, [leadId, user, queryClient, router]);
 
   const loadFormConfig = useCallback(async () => {
     try {
@@ -294,8 +298,10 @@ function LeadDetailContent() {
     }
 
     if (user && leadId) {
-      loadLead();
+      const controller = new AbortController();
+      void loadLead(controller.signal);
       loadFormConfig();
+      return () => controller.abort();
     }
     // Note: `loadAgents` intentionally omitted from deps — it depends on
     // `lead`, and including it here would re-fire `loadLead()` every

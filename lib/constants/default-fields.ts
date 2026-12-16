@@ -1,4 +1,5 @@
 import { LEAD_VISA_STATUSES } from '@/lib/constants/lead-visa-statuses';
+import { getLeadSourceOptions } from '@/lib/utils/lead-source';
 export type FieldType = 'text' | 'email' | 'phone' | 'dropdown' | 'textarea' | 'checklist';
 
 export interface FormField {
@@ -72,7 +73,7 @@ export const DEFAULT_FIELDS: FormField[] = [
     required: false,
     visible: true,
     order: 6,
-    options: ['Website', 'Referral', 'Cold Call', 'Teams Meeting']
+    options: getLeadSourceOptions(['Website', 'Referral', 'Cold Call'])
   },
   {
     id: '7',

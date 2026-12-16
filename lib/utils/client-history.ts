@@ -15,3 +15,12 @@ export function isVisibleClientLead(
 ): boolean {
   return lead.isClosed === true && !isClientExcludedStatus(lead.status);
 }
+
+/** Both detail pages must agree on a single destination for each record. */
+export function leadDetailRedirect(
+  current: "leads" | "client",
+  lead: Pick<Lead, "$id" | "isClosed" | "status">,
+): string | null {
+  const destination = isVisibleClientLead(lead) ? "client" : "leads";
+  return destination === current ? null : `/${destination}/${encodeURIComponent(lead.$id)}`;
+}

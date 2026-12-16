@@ -670,16 +670,20 @@ function LeadsContent() {
         onApplyFilters={handleApplyFilters}
       />
 
-      <LeadTable
-        leads={leads}
-        leadRows={leadRows}
-        showAssigned={showAssigned}
-        totalPages={totalPages}
-        currentPage={currentPage}
-        setCurrentPage={setCurrentPage}
-        filters={filters}
-        isReadOnlyAdminView={isReadOnlyAdminView}
-      />
+      {normalizedFilters.isClosed === false && !leadsQuery.isFetchedAfterMount && leadsQuery.isFetching ? (
+        <TableSkeleton rows={5} />
+      ) : (
+        <LeadTable
+          leads={leads}
+          leadRows={leadRows}
+          showAssigned={showAssigned}
+          totalPages={totalPages}
+          currentPage={currentPage}
+          setCurrentPage={setCurrentPage}
+          filters={filters}
+          isReadOnlyAdminView={isReadOnlyAdminView}
+        />
+      )}
     </div>
   );
 }

@@ -718,6 +718,15 @@ describe('Lead referral and source submissions', () => {
     await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ source: 'Referral', referralName: 'Jane Referrer', phone: '5551234567' })));
   });
 
+  it('offers Remarketing in existing source dropdowns and submits the selected value', async () => {
+    const submit = jest.fn();
+    render(<DynamicLeadForm formConfig={fields} onSubmit={submit} />);
+    await selectCrmOption(screen.getByLabelText(/Source/i), 'Remarketing');
+    await userEvent.type(screen.getByLabelText(/Phone/i), '5551234567');
+    fireEvent.click(screen.getByRole('button', { name: 'Submit', exact: true }));
+    await waitFor(() => expect(submit).toHaveBeenCalledWith(expect.objectContaining({ source: 'Remarketing' })));
+  });
+
   it('replaces Social Media with Teams Meeting in saved configs and submits the new choice', async () => {
     const submit = jest.fn();
     render(<DynamicLeadForm formConfig={fields} onSubmit={submit} />);

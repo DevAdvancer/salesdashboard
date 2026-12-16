@@ -119,14 +119,14 @@ describe('Form Configuration Service', () => {
             required: false,
             visible: true,
             order: 1,
-            options: ['Referral', '  referral  ', '', '   ', 'Website'],
+            options: ['Referral', '  referral  ', '', '   ', 'Website', ' remarketing ', 'Remarketing'],
           },
         ]),
       } as any);
 
       const result = await getFormConfig();
 
-      expect(result.fields[0].options).toEqual(['Referral', 'Website', 'Teams Meeting']);
+      expect(result.fields[0].options).toEqual(['Referral', 'Website', 'Teams Meeting', 'Remarketing']);
     });
   });
 

@@ -257,10 +257,13 @@ const mockListDocuments = jest.fn(async (_db: string, collection: string, querie
   return evaluate(source, queries);
 });
 const mockClearReadCacheForCollection = jest.fn();
+const mockFreshPage = jest.fn(mockListDocuments.getMockImplementation()!);
+const mockFreshDetail = jest.fn(mockGetDocument.getMockImplementation()!);
 
 jest.mock('@/lib/server/appwrite', () => ({
   createAdminClient: async () => ({
     databases: { getDocument: mockGetDocument, listDocuments: mockListDocuments,
+      uncachedReads: { listDocuments: mockFreshPage, getDocument: mockFreshDetail },
       clearReadCacheForCollection: mockClearReadCacheForCollection },
   }),
   createSessionClient: jest.fn(),
@@ -334,6 +337,22 @@ it('scopes Not Interested leads to their former owner and assignee, then paginat
   ), { numRuns: 35 });
 });
 
+it('removes newly closed leads from active pages even when the previous list is cached', async () => {
+  await fc.assert(fc.asyncProperty(
+    fc.constantFrom(ADMIN, AGENT_A1),
+    fc.array(fc.boolean(), { minLength: 1, maxLength: 10 }),
+    async (actor, closed) => {
+      const rows = closed.map((isClosed, index) => ({
+        $id: String(index), ownerId: AGENT_A1, assignedToId: AGENT_A1, isClosed,
+        status: isClosed ? 'Won' : 'Interested', data: '{"status":"Interested"}',
+      }));
+      mockFreshPage.mockImplementationOnce(async (_db, _collection, queries) => evaluate(rows, queries));
+      const result = await listLeadsAction({ isClosed: false }, actor, USERS.find(u => u.$id === actor)!.role);
+      expect(result.leads.map((r: any) => r.$id).sort()).toEqual(rows.filter(r => !r.isClosed).map(r => r.$id).sort());
+    },
+  ), { numRuns: 20 });
+});
+
 describe('Client History closure ordering', () => {
   const rows = [
     { $id: 'old-edited', closedAt: '2026-10-01T18:00:00.000Z', $updatedAt: '2026-11-04T18:00:00.000Z' },
@@ -368,6 +387,13 @@ describe('lead visibility matrix (must not change when collection permissions ch
   beforeEach(() => {
     mockAssertAuthenticatedUserId.mockReset();
     mockAssertAuthenticatedUserId.mockResolvedValue({ $id: 'ok' });
+  });
+
+  it('routes using the latest closure state and still enforces the current viewer scope', async () => {
+    const current = { ...LEADS[0], ownerId: AGENT_A1, assignedToId: AGENT_A1, isClosed: true, status: 'Backed Out' };
+    mockFreshDetail.mockResolvedValueOnce(current).mockResolvedValueOnce(current);
+    await expect(getLeadAction(current.$id, ADMIN, { fresh: true })).resolves.toMatchObject(current);
+    await expect(getLeadAction(current.$id, AGENT_B1, { fresh: true })).rejects.toThrow('Permission denied');
   });
 
   it('agent sees leads they own or are assigned, and nothing else', async () => {

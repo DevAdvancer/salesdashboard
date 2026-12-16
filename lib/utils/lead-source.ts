@@ -22,5 +22,9 @@ export function isSourceExemptFromLinkedin(source: unknown): boolean {
 
 /** Apply current source choices to saved configurations as well as defaults. */
 export function getLeadSourceOptions(options: string[] = []): string[] {
-    return [...options.filter(option => !['socialmedia', 'teamsmeeting'].includes(normalizeSource(option))), 'Teams Meeting'];
+    return [
+        ...options.filter(option => !['socialmedia', 'teamsmeeting', 'remarketing'].includes(normalizeSource(option))),
+        'Teams Meeting',
+        'Remarketing',
+    ];
 }

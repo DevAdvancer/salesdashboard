@@ -1,9 +1,12 @@
 "use client";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useEffect } from "react";
+import { focusManager, keepPreviousData, useQuery } from "@tanstack/react-query";
 import { buildScope, queryKeys } from "@/lib/queries/keys";
 import type { LeadListFilters, UserRole } from "@/lib/types";
 import { wantsFreshLeadRead } from "@/lib/queries/leads/use-lead-change-refresh";
+
+const FOCUS_COOLDOWN_MS = 10_000;
 
 export interface UseLeadsQueryArgs {
   userId: string;
@@ -34,8 +37,10 @@ export function useLeadsQuery({
   pageSize,
 }: UseLeadsQueryArgs) {
   const scope = buildScope(userId, role);
+  const activeList = filters.isClosed === false;
+  const clientHistory = filters.isClosed === true && filters.sortBy === 'closedAt';
 
-  return useQuery({
+  const query = useQuery({
     queryKey: queryKeys.leads.list(
       scope,
       { ...filters, branchIds },
@@ -70,13 +75,34 @@ export function useLeadsQuery({
       return response.json();
     },
     enabled: Boolean(userId),
-    // History must include closures made in another tab or server instance. Opening
-    // the page always reloads; returning to the window reloads once data is 30 s old.
-    ...(filters.isClosed === true && filters.sortBy === 'closedAt' ? {
-      staleTime: 30_000,
+    // A closure can happen while the list is unmounted and change signals are missed.
+    ...(activeList || clientHistory ? {
+      staleTime: activeList ? 0 : 30_000,
       refetchOnMount: 'always' as const,
-      refetchOnWindowFocus: true,
+      refetchOnWindowFocus: !activeList,
     } : {}),
+    ...(activeList ? { refetchOnReconnect: true } : {}),
     placeholderData: keepPreviousData,
   });
+
+  // Coalesce rapid tab returns into one trailing read. A successful refresh
+  // from a change signal supersedes it. Mount, reconnect and search stay immediate.
+  const { dataUpdatedAt, refetch, isError } = query;
+  useEffect(() => {
+    if (!activeList || !userId) return;
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => void refetch({ cancelRefetch: false });
+    const unsubscribe = focusManager.subscribe(focused => {
+      clearTimeout(pending);
+      if (!focused) return;
+      const remaining = dataUpdatedAt + FOCUS_COOLDOWN_MS - Date.now();
+      if (isError || remaining <= 0) refresh();
+      else pending = setTimeout(refresh, remaining);
+    });
+    return () => {
+      clearTimeout(pending);
+      unsubscribe();
+    };
+  }, [activeList, userId, dataUpdatedAt, isError, refetch]);
+  return query;
 }

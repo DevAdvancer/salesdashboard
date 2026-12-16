@@ -1,4 +1,22 @@
-import { isClientExcludedStatus, isVisibleClientLead } from "@/lib/utils/client-history";
+import { isClientExcludedStatus, isVisibleClientLead, leadDetailRedirect } from "@/lib/utils/client-history";
+
+describe("detail navigation", () => {
+  it.each([
+    [true, "Backed Out", "leads"],
+    [true, "Backout", "leads"],
+    [true, "Backed-out", "leads"],
+    [true, "Not Interested", "leads"],
+    [false, "Reopened", "leads"],
+    [false, "Interested", "leads"],
+    [true, "Signed/Closure", "client"],
+    [true, "Won", "client"],
+  ] as const)("settles in one step for closed=%s status=%s", (isClosed, status, destination) => {
+    const lead = { $id: "example", isClosed, status };
+    const other = destination === "client" ? "leads" : "client";
+    expect(leadDetailRedirect(other, lead)).toBe(`/${destination}/example`);
+    expect(leadDetailRedirect(destination, lead)).toBeNull();
+  });
+});
 
 describe("client history status helpers", () => {
   it("excludes Backed Out variants", () => {

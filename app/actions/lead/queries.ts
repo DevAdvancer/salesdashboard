@@ -37,7 +37,7 @@ import {
   getNotInterestedScope, matchesNotInterestedScope,
 } from "./not-interested";
 
-export async function getLeadAction(leadId: string, viewerId: string): Promise<Lead> {
+export async function getLeadAction(leadId: string, viewerId: string, options?: { fresh?: boolean }): Promise<Lead> {
     await assertAuthenticatedUserId(viewerId);
     const { databases } = await createAdminClient();
     try {
@@ -48,7 +48,9 @@ export async function getLeadAction(leadId: string, viewerId: string): Promise<L
     ) as unknown as UserDocument;
     assertSalesCrmAccess(viewerDoc);
 
-    const lead = await databases.getDocument(
+    // Detail redirects must not rely on different instances' cached closure states.
+    const leadReads = options?.fresh ? databases.uncachedReads ?? databases : databases;
+    const lead = await leadReads.getDocument(
       DATABASE_ID,
       LEADS_COLLECTION_ID,
       leadId
@@ -361,6 +363,12 @@ export async function listLeadsAction(filters: LeadListFilters, userId: string, 
     const projectedQueries = [...queries];
     projectedQueries.push(Query.select(LEADS_LIST_SELECT));
 
+    // A different instance may have closed a lead since this page was cached.
+    // Bypass only the active page read, keeping user and hierarchy caches intact.
+    const pageReads = filters.isClosed === false && !wantExport
+      ? databases.uncachedReads ?? databases
+      : databases;
+
     if (wantExport || Boolean(salesUserIds)) {
       if (wantExport) {
         const allLeads = await listAllDocuments<Lead>({
@@ -393,7 +401,7 @@ export async function listLeadsAction(filters: LeadListFilters, userId: string, 
             batchQueries.push(Query.cursorAfter(cursor));
           }
           
-          const batchRes = await databases.listDocuments(
+          const batchRes = await pageReads.listDocuments(
             DATABASE_ID,
             LEADS_COLLECTION_ID,
             batchQueries
@@ -445,7 +453,7 @@ export async function listLeadsAction(filters: LeadListFilters, userId: string, 
     // Apply Query.select projection to trim the per-page payload
     queries.push(Query.select(LEADS_LIST_SELECT));
 
-    const response = await databases.listDocuments(
+    const response = await pageReads.listDocuments(
       DATABASE_ID,
       LEADS_COLLECTION_ID,
       queries

@@ -42,7 +42,7 @@ import { ProtectedRoute } from "@/components/protected-route";
 import { LeadActivityTimeline } from "@/components/leads/lead-activity-timeline";
 import { LeadNotesCard } from "@/components/leads/lead-notes-card";
 import { LeadMetadataCard } from "@/components/leads/detail/lead-metadata-card";
-import { isClientExcludedStatus } from "@/lib/utils/client-history";
+import { leadDetailRedirect } from "@/lib/utils/client-history";
 
 // Extracted Components
 import { withLastNameField, getLeadAmount } from "@/components/client/detail/client-detail-utils";
@@ -113,33 +113,31 @@ function HistoryDetailContent() {
     }
 
     if (user && leadId) {
-      loadLead();
-      loadFormConfig();
-      loadPayment();
-      loadCloseConfigs();
-      loadClientIntakeConfig();
+      const controller = new AbortController();
+      void loadLead(controller.signal);
+      return () => controller.abort();
     }
   }, [user, authLoading, leadId, router]);
 
-  const loadLead = async () => {
+  const loadLead = async (signal: AbortSignal) => {
     if (!user) return;
     try {
       setIsLoading(true);
       setError(null);
-      const fetchedLead = await getLeadAction(leadId, user.$id);
-
-      // Verify this is a closed lead
-      if (!fetchedLead.isClosed) {
-        router.push(`/leads/${leadId}`);
-        return;
-      }
-      if (isClientExcludedStatus(fetchedLead.status)) {
-        router.push(`/leads/${leadId}`);
+      const fetchedLead = await getLeadAction(leadId, user.$id, { fresh: true });
+      if (signal.aborted) return;
+      const redirect = leadDetailRedirect("client", fetchedLead);
+      if (redirect) {
+        router.replace(redirect);
         return;
       }
 
       setLead(fetchedLead);
       setLeadData(JSON.parse(fetchedLead.data));
+      void loadFormConfig();
+      void loadPayment();
+      void loadCloseConfigs();
+      void loadClientIntakeConfig();
 
       try {
         const [ownerUser, assignedUser] = await Promise.all([
@@ -149,17 +147,18 @@ function HistoryDetailContent() {
             : Promise.resolve(null),
         ]);
 
+        if (signal.aborted) return;
         setOwner(ownerUser);
         setAssignedTo(assignedUser);
       } catch (err: unknown) {
         logger.error("Error loading related users:", err);
       }
     } catch (err: unknown) {
+      if (signal.aborted) return;
       logger.error("Error loading lead:", err);
       setError(err instanceof Error ? err.message : "Failed to load lead");
-    } finally {
-      setIsLoading(false);
     }
+    if (!signal.aborted) setIsLoading(false);
   };
 
   const loadFormConfig = async () => {
