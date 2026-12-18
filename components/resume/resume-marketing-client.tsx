@@ -2,7 +2,7 @@
 
 import { CrmSelect } from '@/components/ui/crm-select';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -16,8 +16,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useAuth } from '@/lib/contexts/auth-context';
-import { listMarketingProfilesAction } from '@/app/actions/resume-profiles';
-import { ResumeProfileStage } from '@/lib/types';
 import { formatEasternDateTime } from '@/lib/utils/eastern-date';
 import type { ResumeProfile } from '@/lib/types';
 
@@ -27,29 +25,10 @@ interface ResumeMarketingClientProps {
 
 export function ResumeMarketingClient({ initialProfiles }: ResumeMarketingClientProps) {
   const router = useRouter();
-  const { user, serverSessionReady } = useAuth();
-  const [profiles, setProfiles] = useState<(ResumeProfile & { $id: string })[]>(initialProfiles);
+  const { user } = useAuth();
+  const profiles = initialProfiles;
   const [searchQuery, setSearchQuery] = useState('');
   const [assignedFilter, setAssignedFilter] = useState<string>('all');
-
-  // Re-fetch client-side once the session is ready — the server component can
-  // render before the crm_appwrite_jwt cookie is written. See the
-  // serverSessionReady JWT-race pattern used by /linkedin-requests.
-  useEffect(() => {
-    if (!user || !serverSessionReady) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const next = await listMarketingProfilesAction();
-        if (!cancelled) setProfiles(next);
-      } catch {
-        // Keep whatever the server component managed to render.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [user, serverSessionReady]);
 
   // Assignee options are derived from the profiles on the page — the Marketing
   // view is read-only, so there's no need to fetch the full resume roster.

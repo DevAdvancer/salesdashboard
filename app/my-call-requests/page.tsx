@@ -2,7 +2,7 @@
 
 import { CrmSelect } from '@/components/ui/crm-select';
 
-import { useCallback, useEffect, useState, useMemo } from "react";
+import { Fragment, useCallback, useEffect, useState, useMemo } from "react";
 import { PhoneCall, CheckCircle2, TrendingUp, Clock, AlertCircle, Search } from "lucide-react";
 import { ProtectedRoute } from "@/components/protected-route";
 import { Card } from "@/components/ui/card";
@@ -133,7 +133,7 @@ function MyCallRequestsContent() {
       )}
 
       <Card className="overflow-hidden border border-border shadow-sm">
-        <div className="overflow-x-auto">
+        <div className="@container overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b bg-muted/50 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
@@ -166,52 +166,58 @@ function MyCallRequestsContent() {
                   const isMovedToMarketing = r.status === "moved_to_marketing";
                   
                   return (
-                    <tr key={r.$id} className="group hover:bg-muted/30 transition-colors">
-                      <td className="px-4 py-4 font-medium align-top">
-                        <div className="text-foreground">{r.clientName}</div>
-                      </td>
-                      <td className="px-4 py-4 align-top">
-                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full border ${STATUS_COLORS[r.status] || "bg-secondary text-secondary-foreground"}`}>
-                          {STATUS_ICONS[r.status]}
-                          {STATUS_LABELS[r.status] || r.status}
-                        </span>
-                      </td>
-                      <td className="px-4 py-4 align-top text-muted-foreground">
-                        {r.assignedToName || "—"}
-                      </td>
-                      <td className="px-4 py-4 align-top text-muted-foreground">
-                        {formatEasternDateTime(r.createdAt)}
-                      </td>
-                      <td className="px-4 py-4 align-top">
-                        <div className="flex flex-col items-end gap-2">
-                          {isMovedToMarketing ? (
-                            <div className="text-xs font-medium text-muted-foreground bg-muted px-2.5 py-1 rounded-md border flex items-center gap-1.5 cursor-not-allowed" title="Chat is locked because this profile has been moved to Marketing">
-                              <TrendingUp className="h-3.5 w-3.5" />
-                              Chat Locked
-                            </div>
-                          ) : (
-                            <Button
-                              type="button"
-                              variant={open ? "default" : "outline"}
-                              size="sm"
-                              className={open ? "shadow-sm" : "bg-background"}
-                              onClick={() => setOpenChatId(open ? null : r.$id)}
-                            >
-                              {open ? "Hide Chat" : `Chat${chat.length ? ` (${chat.length})` : ""}`}
-                            </Button>
-                          )}
-                        </div>
-                        {open && !isMovedToMarketing && (
-                          <div className="mt-4 min-w-[300px] max-w-md float-right clear-both">
-                            <CallRequestChat
-                              requestId={r.$id}
-                              messages={chat}
-                              onPosted={() => void loadMyRequests(appliedSearch)}
-                            />
+                    <Fragment key={r.$id}>
+                      <tr className="group hover:bg-muted/30 transition-colors">
+                        <td className="px-4 py-4 font-medium align-top">
+                          <div className="text-foreground">{r.clientName}</div>
+                        </td>
+                        <td className="px-4 py-4 align-top">
+                          <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold rounded-full border ${STATUS_COLORS[r.status] || "bg-secondary text-secondary-foreground"}`}>
+                            {STATUS_ICONS[r.status]}
+                            {STATUS_LABELS[r.status] || r.status}
+                          </span>
+                        </td>
+                        <td className="px-4 py-4 align-top text-muted-foreground">
+                          {r.assignedToName || "—"}
+                        </td>
+                        <td className="px-4 py-4 align-top text-muted-foreground">
+                          {formatEasternDateTime(r.createdAt)}
+                        </td>
+                        <td className="px-4 py-4 align-top">
+                          <div className="flex flex-col items-end gap-2">
+                            {isMovedToMarketing ? (
+                              <div className="text-xs font-medium text-muted-foreground bg-muted px-2.5 py-1 rounded-md border flex items-center gap-1.5 cursor-not-allowed" title="Chat is locked because this profile has been moved to Marketing">
+                                <TrendingUp className="h-3.5 w-3.5" />
+                                Chat Locked
+                              </div>
+                            ) : (
+                              <Button
+                                type="button"
+                                variant={open ? "default" : "outline"}
+                                size="sm"
+                                className={open ? "shadow-sm" : "bg-background"}
+                                onClick={() => setOpenChatId(open ? null : r.$id)}
+                              >
+                                {open ? "Hide Chat" : `Chat${chat.length ? ` (${chat.length})` : ""}`}
+                              </Button>
+                            )}
                           </div>
-                        )}
-                      </td>
-                    </tr>
+                        </td>
+                      </tr>
+                      {open && !isMovedToMarketing && (
+                        <tr>
+                          <td colSpan={5} className="bg-muted/20 p-3">
+                            <div className="sticky inset-x-3 w-[calc(100cqw-1.5rem)]">
+                              <CallRequestChat
+                                requestId={r.$id}
+                                messages={chat}
+                                onPosted={() => void loadMyRequests(appliedSearch)}
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
                   );
                 })
               )}

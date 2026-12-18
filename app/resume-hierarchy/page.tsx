@@ -18,7 +18,6 @@ import { useIsVisible } from '@/lib/hooks/use-is-visible';
 import { getAllActiveUsers, getUsersByBranches } from '@/lib/services/user-service';
 import {
   TreeNode,
-  hasExistingParent,
   formatBranches,
   sortUsersForHierarchy,
 } from '@/components/hierarchy/hierarchy-tree';
@@ -52,7 +51,7 @@ function ResumeHierarchyContent() {
       if (canReadAllHierarchy) {
         allUsers = await getAllActiveUsers();
       } else {
-        allUsers = await getUsersByBranches(user.branchIds || []);
+        allUsers = await getUsersByBranches(user.branchIds || [], 5000);
       }
 
       const branchList = await listBranches();
@@ -142,20 +141,15 @@ function ResumeHierarchyContent() {
     );
   }
 
-  // Root nodes are the Resume team leads. We never include admin /
-  // monitor / operations / developer as roots here — the resume tree
-  // is the team-lead-and-below graph for the Resume department only.
-  const rootUsers = sortUsersForHierarchy(
-    users.filter((u) => u.role === 'team_lead'),
-  );
-
-  const unassignedUsers = sortUsersForHierarchy(
-    users.filter(
-      (u) =>
-        (u.role === 'agent' || u.role === 'lead_generation') &&
-        !hasExistingParent(u, users),
-    ),
-  );
+  const seniorIds = new Set(users.filter(user => user.role === 'senior_tl').map(user => user.$id));
+  const leadIds = new Set(users.filter(user => user.role === 'team_lead').map(user => user.$id));
+  const rootUsers = sortUsersForHierarchy(users.filter(user =>
+    user.role === 'senior_tl' || (user.role === 'team_lead' && !seniorIds.has(user.teamLeadId ?? '')),
+  ));
+  const unassignedUsers = sortUsersForHierarchy(users.filter(user =>
+    (user.role === 'agent' || user.role === 'lead_generation') &&
+    !seniorIds.has(user.teamLeadId ?? '') && !leadIds.has(user.teamLeadId ?? ''),
+  ));
   const branchMap = new Map(
     branches.map((branch) => [branch.$id, branch.name]),
   );
@@ -177,7 +171,7 @@ function ResumeHierarchyContent() {
           <CardTitle>Team Structure</CardTitle>
           <CardDescription>
             {canReadAllHierarchy
-              ? 'All Resume managers and their teams'
+              ? 'Senior TLs, Team Leads, and their teams'
               : 'Your team structure'}
           </CardDescription>
         </CardHeader>
@@ -211,8 +205,7 @@ function ResumeHierarchyContent() {
           <CardHeader>
             <CardTitle>Resume Users Not Under Anyone</CardTitle>
             <CardDescription>
-              Resume agents / lead generation users with no assigned Team
-              Lead
+              Resume agents and lead generation users without a lead in this view.
             </CardDescription>
           </CardHeader>
           <CardContent>

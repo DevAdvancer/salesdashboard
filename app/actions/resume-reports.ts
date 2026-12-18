@@ -23,16 +23,17 @@ export async function getResumeReportsAction(startDateIso: string, endDateIso: s
     const allUsersRes = await databases.listDocuments(
       DATABASE_ID,
       COLLECTIONS.USERS,
-      [Query.limit(1000)]
+      [Query.equal('teamLeadId', actor.$id), Query.select(['$id', 'teamLeadId']), Query.limit(1000)]
     );
     const teamIds = allUsersRes.documents
       .filter((u: any) => u.teamLeadId === actor.$id || u.$id === actor.$id)
       .map((u: any) => u.$id);
-    assignedToIds = teamIds.length > 0 ? teamIds : [actor.$id];
+    assignedToIds = [...new Set([...teamIds, actor.$id])];
   }
 
   const callsQueries: string[] = [
     Query.equal('status', 'call_done'),
+    Query.select(['$id', 'assignedToName']),
     Query.greaterThanEqual('updatedAt', startDateIso),
     Query.lessThanEqual('updatedAt', endDateIso),
     Query.limit(1000)
@@ -43,15 +44,9 @@ export async function getResumeReportsAction(startDateIso: string, endDateIso: s
     callsQueries.push(Query.equal('assignedToId', assignedToIds));
   }
 
-  // Completed Calls (status === 'call_done') within the date range
-  const completedCallsRes = await databases.listDocuments(
-    DATABASE_ID,
-    COLLECTIONS.CALL_REQUESTS,
-    callsQueries
-  );
-
   const profilesQueries: string[] = [
     Query.equal('movedToMarketing', true),
+    Query.select(['$id', 'assignedToName', 'complianceApprovedAt', 'marketingMovedAt']),
     Query.greaterThanEqual('marketingMovedAt', startDateIso),
     Query.lessThanEqual('marketingMovedAt', endDateIso),
     Query.limit(1000)
@@ -61,11 +56,10 @@ export async function getResumeReportsAction(startDateIso: string, endDateIso: s
   }
 
   // Completed Profiles (movedToMarketing === true AND marketingMovedAt in range)
-  const completedProfilesRes = await databases.listDocuments(
-    DATABASE_ID,
-    COLLECTIONS.RESUME_PROFILES,
-    profilesQueries
-  );
+  const [completedCallsRes, completedProfilesRes] = await Promise.all([
+    databases.listDocuments(DATABASE_ID, COLLECTIONS.CALL_REQUESTS, callsQueries),
+    databases.listDocuments(DATABASE_ID, COLLECTIONS.RESUME_PROFILES, profilesQueries),
+  ]);
 
   let totalMinutes = 0;
   let countWithTiming = 0;

@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import { ProtectedRoute } from '@/components/protected-route';
 import { TableSkeleton } from '@/components/ui/skeleton';
-import { getResumeProfileByIdAction, getResumeProfileOptionsAction } from '@/app/actions/resume-profiles';
+import { getResumeProfileByIdAction } from '@/app/actions/resume-profiles';
 import { ResumeProfileDetail } from '@/components/resume/resume-profile-detail';
 
 export const dynamic = 'force-dynamic';
@@ -13,10 +13,7 @@ interface PageProps {
 
 export default async function ComplianceProfileReviewPage({ params }: PageProps) {
   const resolvedParams = await Promise.resolve(params);
-  const [profile, options] = await Promise.all([
-    getResumeProfileByIdAction(resolvedParams.id),
-    getResumeProfileOptionsAction(),
-  ]);
+  const profile = await getResumeProfileByIdAction(resolvedParams.id);
 
   if (!profile) {
     notFound();
@@ -28,7 +25,7 @@ export default async function ComplianceProfileReviewPage({ params }: PageProps)
         <Suspense fallback={<TableSkeleton rows={8} />}>
           <ResumeProfileDetail
             initialProfile={profile}
-            assignableUsers={options.assignableUsers}
+            assignableUsers={[]}
             mode="compliance"
           />
         </Suspense>

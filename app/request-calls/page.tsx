@@ -62,7 +62,7 @@ function RequestCallsContent() {
   const [search, setSearch] = useState("");
   const [myRequests, setMyRequests] = useState<CallRequest[]>([]);
   const [dialogLead, setDialogLead] = useState<Lead | null>(null);
-  const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
+  const [confirmed, setConfirmed] = useState<Partial<Record<string, 'collected' | 'not_applicable'>>>({});
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openChatId, setOpenChatId] = useState<string | null>(null);
@@ -115,10 +115,10 @@ function RequestCallsContent() {
     setError(null);
   };
 
-  const allConfirmed = REQUIRED_DOCUMENTS.every((d) => confirmed[d.key]);
+  const allConfirmed = REQUIRED_DOCUMENTS.every(d => confirmed[d.key] === 'collected' || (d.allowNotApplicable && confirmed[d.key] === 'not_applicable'));
 
   const submit = async () => {
-    if (!dialogLead || !allConfirmed) return;
+    if (!dialogLead || !allConfirmed || submitting) return;
     try {
       setSubmitting(true);
       setError(null);
@@ -128,7 +128,8 @@ function RequestCallsContent() {
         documentsChecklist: REQUIRED_DOCUMENTS.map((d) => ({
           key: d.key,
           label: d.label,
-          confirmed: true,
+          confirmed: confirmed[d.key] === 'collected',
+          ...(confirmed[d.key] === 'not_applicable' && { notApplicable: true }),
         })),
       });
       setDialogLead(null);
@@ -222,11 +223,11 @@ function RequestCallsContent() {
       {/* Checklist dialog */}
       {dialogLead && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <Card className="w-full max-w-md p-5 space-y-4">
+          <Card role="dialog" aria-modal="true" aria-labelledby="call-checklist-title" className="flex max-h-[calc(100dvh-2rem)] w-full max-w-lg flex-col gap-4 p-5">
             <div>
-              <h3 className="text-lg font-semibold">Request a call</h3>
+              <h3 id="call-checklist-title" className="text-lg font-semibold">Required documents</h3>
               <p className="text-sm text-muted-foreground">
-                Confirm every document is collected for{" "}
+                Complete the document checklist for{" "}
                 <span className="font-medium">{leadName(dialogLead)}</span> before
                 sending this request to the Resume team.
               </p>
@@ -238,25 +239,41 @@ function RequestCallsContent() {
               </div>
             )}
 
-            <div className="space-y-2">
-              {REQUIRED_DOCUMENTS.map((doc) => (
-                <label
-                  key={doc.key}
-                  className="flex items-center gap-2 rounded-md border border-border p-2 cursor-pointer text-sm"
-                >
-                  <input
-                    type="checkbox"
-                    checked={Boolean(confirmed[doc.key])}
-                    onChange={(e) =>
-                      setConfirmed((prev) => ({ ...prev, [doc.key]: e.target.checked }))
-                    }
-                  />
-                  {doc.label}
-                </label>
+            <div className="min-h-0 space-y-2 overflow-y-auto overscroll-contain px-1 py-1">
+              {REQUIRED_DOCUMENTS.map(doc => (
+                <div key={doc.key} className="rounded-lg border border-border p-2.5 text-sm">
+                  <label className="flex cursor-pointer items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 shrink-0"
+                      checked={confirmed[doc.key] === 'collected'}
+                      disabled={submitting}
+                      onChange={e => {
+                        const checked = e.currentTarget.checked;
+                        setConfirmed(previous => ({ ...previous, [doc.key]: checked ? 'collected' : undefined }));
+                      }}
+                    />
+                    {doc.label}
+                  </label>
+                  {doc.allowNotApplicable && (
+                    <label className="mt-2 flex cursor-pointer items-center gap-2.5 text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={confirmed[doc.key] === 'not_applicable'}
+                        disabled={submitting}
+                        onChange={e => {
+                          const checked = e.currentTarget.checked;
+                          setConfirmed(previous => ({ ...previous, [doc.key]: checked ? 'not_applicable' : undefined }));
+                        }}
+                      />
+                      Previous employment letters are not applicable
+                    </label>
+                  )}
+                </div>
               ))}
             </div>
 
-            <div className="flex justify-end gap-2">
+            <div className="flex shrink-0 justify-end gap-2">
               <Button
                 type="button"
                 variant="outline"
@@ -275,7 +292,7 @@ function RequestCallsContent() {
             </div>
             {!allConfirmed && (
               <p className="text-[11px] text-muted-foreground text-right">
-                All documents must be confirmed to send.
+                Complete all checklist items to send the request.
               </p>
             )}
           </Card>

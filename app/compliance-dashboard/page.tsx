@@ -23,12 +23,12 @@ async function ComplianceContent() {
     databases.listDocuments(
       DATABASE_ID,
       COLLECTIONS.RESUME_PROFILES,
-      [Query.equal('complianceStatus', 'pending'), Query.limit(100), Query.orderDesc('createdAt')]
+      [Query.equal('complianceStatus', 'pending'), Query.select(['$id', 'candidateName', 'createdAt', 'createdByName']), Query.limit(100), Query.orderDesc('createdAt')]
     ),
     databases.listDocuments(
       DATABASE_ID,
       COLLECTIONS.RESUME_PROFILES,
-      [Query.equal('complianceStatus', 'approved'), Query.limit(1)]
+      [Query.equal('complianceStatus', 'approved'), Query.select(['$id']), Query.limit(1)]
     )
   ]);
 
@@ -63,7 +63,7 @@ async function ComplianceContent() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-bold">{totalApproved}</div>
-            <p className="text-xs text-muted-foreground mt-1">Total lifetime approvals</p>
+            <p className="text-xs text-muted-foreground mt-1">Currently approved</p>
           </CardContent>
         </Card>
       </div>

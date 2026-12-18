@@ -12,10 +12,10 @@ interface ResumeKpiTableProps {
 
 export function ResumeKpiTable({ kpiRows, loading }: ResumeKpiTableProps) {
   return (
-    <Card className="col-span-1 lg:col-span-2 shadow-sm border-slate-200 dark:border-slate-800 overflow-hidden">
-      <CardHeader className="bg-slate-50/50 dark:bg-slate-900/50 border-b">
+    <Card className="col-span-1 lg:col-span-2 shadow-sm overflow-hidden">
+      <CardHeader className="border-b">
         <CardTitle>Team Performance (KPI)</CardTitle>
-        <CardDescription>Activity within the selected date range</CardDescription>
+        <CardDescription>Created and moved counts use the selected dates. Compliance shows the current queue.</CardDescription>
       </CardHeader>
       <CardContent className="pt-6">
         {loading || !kpiRows ? (
@@ -30,10 +30,10 @@ export function ResumeKpiTable({ kpiRows, loading }: ResumeKpiTableProps) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Agent</TableHead>
-                  <TableHead className="text-right">Created / Assigned</TableHead>
+                  <TableHead className="text-right">Created</TableHead>
                   <TableHead className="text-right">Moved to Marketing</TableHead>
-                  <TableHead className="text-right">Avg Time to Mkt</TableHead>
-                  <TableHead className="text-right">Pending Compliance</TableHead>
+                  <TableHead className="text-right">Avg. days to Marketing</TableHead>
+                  <TableHead className="text-right">Pending now</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -50,7 +50,7 @@ export function ResumeKpiTable({ kpiRows, loading }: ResumeKpiTableProps) {
                       <TableCell className="text-right">{row.profilesAssigned}</TableCell>
                       <TableCell className="text-right text-blue-600 font-medium">{row.profilesMovedToMarketing}</TableCell>
                       <TableCell className="text-right text-muted-foreground">
-                        {row.avgTimeToMarketing > 0 ? `${row.avgTimeToMarketing} days` : '—'}
+                        {row.profilesMovedToMarketing > 0 ? `${row.avgTimeToMarketing} days` : '—'}
                       </TableCell>
                       <TableCell className="text-right text-orange-500 font-medium">
                         {row.compliancePending > 0 ? row.compliancePending : '—'}

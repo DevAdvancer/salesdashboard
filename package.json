@@ -78,6 +78,7 @@
     "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-query-persist-client": "^5.108.7",
     "@tanstack/react-table": "^9.3.1",
+    "@vercel/queue": "0.12.1",
     "appwrite": "^30.0.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",

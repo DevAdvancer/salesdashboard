@@ -64,6 +64,7 @@ export function EditUserDialog({
 }: EditUserDialogProps) {
   if (!editingUser) return null;
 
+  const choosingSenior = editDepartment === 'resume' && editRole === 'team_lead';
   const formatRole = (role: string) => {
     switch (role) {
       case "admin": return "Admin";
@@ -96,7 +97,10 @@ export function EditUserDialog({
                   <CrmSelect
                     id="edit-role"
                     value={editRole || ""}
-                    onChange={(e) => setEditRole(e.target.value as any)}
+                    onChange={(e) => {
+                      if (editDepartment === 'resume' && (choosingSenior || e.target.value === 'team_lead')) setSelectedTeamLeadId(null);
+                      setEditRole(e.target.value as UserRole);
+                    }}
                     className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {(isAdmin || isDeveloper) && <option value="admin">Admin</option>}
@@ -106,7 +110,7 @@ export function EditUserDialog({
                     <option value="team_lead">Team Lead</option>
                     {(isAdmin || isDeveloper) && (editDepartment === "resume" || editRole === "senior_tl") && <option value="senior_tl">Senior TL</option>}
                     <option value="agent">Agent</option>
-                    {(isAdmin || isDeveloper) && (editDepartment === "resume" || editRole === "compliance") && <option value="compliance">Compliance</option>}
+                    {isAdmin && !isDeveloper && (editDepartment === "resume" || editRole === "compliance") && <option value="compliance">Compliance</option>}
                     {editDepartment !== "resume" && (
                       <option value="lead_generation">Lead Generation</option>
                     )}
@@ -156,12 +160,11 @@ export function EditUserDialog({
               )}
 
             {isAdmin &&
-              (editingUser.role === "agent" ||
-                editingUser.role === "lead_generation" ||
+              (choosingSenior || editingUser.role === "agent" || editingUser.role === "lead_generation" ||
                 editRole === "agent" ||
                 editRole === "lead_generation") && (
                 <div>
-                  <Label htmlFor="edit-team-lead">Assign Team Lead</Label>
+                  <Label htmlFor="edit-team-lead">{choosingSenior ? 'Reporting Senior TL' : 'Assign Team Lead'}</Label>
                   <div className="mt-1">
                     <CrmSelect
                       id="edit-team-lead"
@@ -171,9 +174,10 @@ export function EditUserDialog({
                         setSelectedTeamLeadId(e.target.value || null)
                       }>
                       <option value="">
-                        Select a Team Lead (Optional)
+                        {choosingSenior ? 'Select a Senior TL (optional)' : 'Select a Team Lead (Optional)'}
                       </option>
-                      {teamLeadOptions.map((tl) => (
+                      {teamLeadOptions.filter(tl => !choosingSenior ||
+                        (tl.role === 'senior_tl' && tl.department === 'resume' && tl.$id !== editingUser.$id)).map((tl) => (
                         <option key={tl.$id} value={tl.$id}>
                           {tl.name}
                         </option>

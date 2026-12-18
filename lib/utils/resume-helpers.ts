@@ -4,12 +4,12 @@ import { listAllDocuments } from '@/lib/server/appwrite-pagination';
 import type { User } from '@/lib/types';
 
 /** All active Resume Team Leads (full docs). */
-export async function getResumeTeamLeads(databases: Databases): Promise<User[]> {
+export async function getResumeTeamLeads(databases: Pick<Databases, 'listDocuments'>): Promise<User[]> {
   const users = await listAllDocuments<User>({
     databases,
     databaseId: DATABASE_ID,
     collectionId: COLLECTIONS.USERS,
-    queries: [Query.equal('role', ['team_lead', 'senior_tl'])],
+    queries: [Query.equal('department', 'resume'), Query.equal('role', ['team_lead', 'senior_tl'])],
     pageLimit: 100,
     maxPages: 20,
   });

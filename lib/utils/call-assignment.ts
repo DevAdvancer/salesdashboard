@@ -1,0 +1,18 @@
+import type { CallRequest, User } from '@/lib/types';
+
+type Actor = Pick<User, '$id' | 'role' | 'department'>;
+
+export function canAssignCalls(actor: Actor) {
+  return ['admin', 'developer', 'monitor', 'operations'].includes(actor.role)
+    || (actor.department === 'resume' && (actor.role === 'senior_tl' || actor.role === 'team_lead'));
+}
+
+export function canHandleCall(actor: Actor, request: Pick<CallRequest, 'assignedToId'>) {
+  return canAssignCalls(actor) || (actor.department === 'resume' && request.assignedToId === actor.$id);
+}
+
+export function canReceiveCall(actor: Actor, target: Pick<User, 'role' | 'department' | 'isActive'>) {
+  if (!canAssignCalls(actor) || target.department !== 'resume' || target.isActive === false) return false;
+  return target.role === 'agent' || target.role === 'team_lead'
+    || (target.role === 'senior_tl' && actor.role !== 'team_lead');
+}

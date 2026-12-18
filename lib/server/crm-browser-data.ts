@@ -50,6 +50,9 @@ export async function readBrowserDocument(collectionId: string, documentId: stri
   const db = securityDatabase();
   if (documentId) {
     const doc = await db.getDocument(DATABASE_ID, collectionId, documentId);
+    if (collectionId === COLLECTIONS.USERS && doc.role === 'compliance' && actor.role !== 'admin') {
+      throw new CrmAccessError(404, 'User not found.');
+    }
     if (collectionId === COLLECTIONS.USERS && !leadership(actor.role) && (doc.department || 'sales') !== (actor.department || 'sales')) {
       throw new CrmAccessError(403, 'This profile belongs to another department.');
     }
@@ -58,10 +61,14 @@ export async function readBrowserDocument(collectionId: string, documentId: stri
   const checked = validateBrowserQueries(queries, collectionId);
   if (collectionId === COLLECTIONS.USERS) {
     checked.push(Query.select(userColumns));
+    // Filter before pagination so counts and search results stay in sync.
+    if (actor.role !== 'admin') checked.push(Query.notEqual('role', 'compliance'));
     if (!leadership(actor.role)) checked.push(Query.equal('department', actor.department || 'sales'));
   }
   const response = await db.listDocuments(DATABASE_ID, collectionId, checked);
-  return collectionId === COLLECTIONS.USERS ? { ...response, documents: response.documents.map(doc => publicUser(doc)) } : response;
+  if (collectionId !== COLLECTIONS.USERS) return response;
+  const visible = response.documents.filter(doc => actor.role === 'admin' || doc.role !== 'compliance');
+  return { ...response, documents: visible.map(doc => publicUser(doc)) };
 }
 
 const branchSchema = z.object({ name: z.string().trim().min(1).max(255).optional(), isActive: z.boolean().optional() }).strict();

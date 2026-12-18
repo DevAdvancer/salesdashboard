@@ -426,7 +426,8 @@ export async function createAgentAction(input: CreateAgentInput & { currentUserI
     if (role !== 'agent' && role !== 'lead_generation' && role !== 'monitor' && role !== 'operations' && role !== 'compliance') {
         throw new Error('Invalid role for createAgentAction');
     }
-    if ((role === 'monitor' || role === 'operations' || role === 'compliance') && callerDoc.role !== 'admin' && callerDoc.role !== 'developer') {
+    if (role === 'compliance' && callerDoc.role !== 'admin') throw new Error('Permission denied');
+    if ((role === 'monitor' || role === 'operations') && callerDoc.role !== 'admin' && callerDoc.role !== 'developer') {
         throw new Error('Permission denied: Only admins and developers can create this role');
     }
 
@@ -519,6 +520,9 @@ export async function updateUserAction(input: {
     const targetUserDoc = await getUserDoc(userId);
     if (!targetUserDoc) throw new Error("Target user not found");
 
+    if (callerDoc.role !== 'admin' && (role === 'compliance' || targetUserDoc.role === 'compliance')) {
+        throw new Error('Permission denied');
+    }
     const isCallerAdmin = callerDoc.role === 'admin' || callerDoc.role === 'developer';
     const isCallerTeamLead = callerDoc.role === 'team_lead' || callerDoc.role === 'senior_tl';
 
@@ -592,6 +596,12 @@ export async function updateUserAction(input: {
         if (teamLeadId !== undefined && teamLeadId !== targetUserDoc.teamLeadId) {
              if (!isCallerAdmin && callerDoc.role !== 'senior_tl') {
                  throw new Error("Team Leads cannot reassign Team Leads.");
+             }
+             if (teamLeadId && (role ?? targetUserDoc.role) === 'team_lead' && (department ?? currentDepartment) === 'resume') {
+                 const senior = teamLeadId === userId ? null : await getUserDoc(teamLeadId);
+                 if (!senior || senior.department !== 'resume' || senior.role !== 'senior_tl' || senior.isActive === false) {
+                     throw new Error('Choose an active Resume Senior TL.');
+                 }
              }
              updates.teamLeadId = teamLeadId;
         }
@@ -706,6 +716,7 @@ export async function deleteUserAction(input: {
     if (!targetUserDoc) throw new Error("Target user not found");
 
     const protectedUserError = 'This CRM account is protected from deletion.';
+    if (targetUserDoc.role === 'compliance' && callerDoc.role !== 'admin') throw new Error('Permission denied');
     if (isProtectedUserFromDeletion(targetUserDoc)) throw new Error(protectedUserError);
 
     // Check the sign-in email too in case the CRM profile and Appwrite account differ.

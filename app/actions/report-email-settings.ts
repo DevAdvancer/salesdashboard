@@ -4,7 +4,7 @@ import { COLLECTIONS, DATABASE_ID } from '@/lib/constants/appwrite';
 import { createAdminClient } from '@/lib/server/appwrite';
 import { getAuthenticatedAccount, getAuthenticatedUserDoc } from '@/lib/server/current-user';
 import { listPersonTargets, sendPersonTargetEmail } from '@/lib/server/target-assignment-email';
-import { getReportEmails, parseReportEmails, REPORT_EMAIL_MANAGER, REPORT_EMAIL_SETTINGS_ID } from '@/lib/server/report-email-settings';
+import { getReportEmails, parseReportEmails, REPORT_EMAIL_MANAGER, REPORT_EMAIL_SETTINGS_ID, RESUME_REPORT_EMAIL_SETTINGS_ID } from '@/lib/server/report-email-settings';
 
 async function assertReportEmailManager() {
   const [account, user] = await Promise.all([getAuthenticatedAccount(), getAuthenticatedUserDoc()]);
@@ -13,23 +13,30 @@ async function assertReportEmailManager() {
   }
 }
 
-export async function getReportEmailSettingsAction() {
-  await assertReportEmailManager();
-  return getReportEmails();
+function settingsId(department: 'sales' | 'resume') {
+  if (department === 'resume') return RESUME_REPORT_EMAIL_SETTINGS_ID;
+  if (department === 'sales') return REPORT_EMAIL_SETTINGS_ID;
+  throw new Error('Invalid report department.');
 }
 
-export async function saveReportEmailSettingsAction(value: string) {
+export async function getReportEmailSettingsAction(department: 'sales' | 'resume' = 'sales') {
+  await assertReportEmailManager();
+  return getReportEmails(undefined, settingsId(department));
+}
+
+export async function saveReportEmailSettingsAction(value: string, department: 'sales' | 'resume' = 'sales') {
   await assertReportEmailManager();
   if (value.length > 4000) throw new Error('The recipient list is too long.');
   const emails = parseReportEmails(value);
   if (emails.length > 50) throw new Error('Use no more than 50 email addresses.');
   const { databases } = await createAdminClient();
+  const documentId = settingsId(department);
   const data = { emails: emails.join(',') };
   try {
-    await databases.updateDocument(DATABASE_ID, COLLECTIONS.REPORT_EMAIL_SETTINGS, REPORT_EMAIL_SETTINGS_ID, data);
+    await databases.updateDocument(DATABASE_ID, COLLECTIONS.REPORT_EMAIL_SETTINGS, documentId, data);
   } catch (error) {
     if (typeof error !== 'object' || error === null || !('code' in error) || error.code !== 404) throw error;
-    await databases.createDocument(DATABASE_ID, COLLECTIONS.REPORT_EMAIL_SETTINGS, REPORT_EMAIL_SETTINGS_ID, data);
+    await databases.createDocument(DATABASE_ID, COLLECTIONS.REPORT_EMAIL_SETTINGS, documentId, data);
   }
   return emails;
 }

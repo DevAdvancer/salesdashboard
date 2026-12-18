@@ -1,5 +1,8 @@
 'use server';
 
+import { callProfileId, findCallProfile, linkCallProfile } from '@/lib/server/call-profile';
+import { scheduleResumeDeadline } from '@/lib/server/resume-deadline';
+import { logAction } from '@/lib/services/audit-service';
 import { revalidatePath } from 'next/cache';
 import { ID, Query, type Databases } from 'node-appwrite';
 import { COLLECTIONS, DATABASE_ID } from '@/lib/constants/appwrite';
@@ -16,9 +19,9 @@ import type {
   CallRequestStatus,
   User,
 } from '@/lib/types';
-import { isValidCallRequestStatus } from '@/lib/types';
-import { getResumeTeamLeads, getResumeTeamLeadIds, isResumeSide } from '@/lib/utils/resume-helpers';
-export { getResumeTeamLeads, getResumeTeamLeadIds };
+import { isValidCallRequestStatus, RESUME_PROFILE_STAGES } from '@/lib/types';
+import { getResumeTeamLeads, getResumeTeamLeadIds } from '@/lib/utils/resume-helpers';
+import { canAssignCalls, canHandleCall, canReceiveCall } from '@/lib/utils/call-assignment';
 
 type CallRequestDocument = CallRequest & { $id: string };
 
@@ -30,32 +33,6 @@ const STATUS_LABELS: Record<CallRequestStatus, string> = {
 };
 
 export type CallRequestUserOption = Pick<User, '$id' | 'name' | 'email' | 'role'>;
-
-// ─── Audit helper (mirrors app/actions/chat.ts) ──────────────────────────────
-async function logAuditAction(
-  databases: Databases,
-  input: {
-    action: string;
-    actorId: string;
-    actorName: string;
-    targetId?: string | null;
-    metadata?: Record<string, unknown>;
-  },
-) {
-  try {
-    await databases.createDocument(DATABASE_ID, "", ID.unique(), {
-      action: input.action,
-      actorId: input.actorId,
-      actorName: input.actorName,
-      targetId: input.targetId ?? null,
-      targetType: 'call_request',
-      metadata: input.metadata ? JSON.stringify(input.metadata) : null,
-      createdAt: new Date().toISOString(),
-    });
-  } catch {
-    return;
-  }
-}
 
 function parseChat(raw: string | null | undefined): CallRequestChatMessage[] {
   if (!raw) return [];
@@ -92,7 +69,7 @@ function canManageCallRequests(user: User): boolean {
   return dept === 'resume';
 }
 
-async function getCallRequestDocument(databases: Databases, requestId: string) {
+async function getCallRequestDocument(databases: Pick<Databases, 'getDocument'>, requestId: string) {
   try {
     return (await databases.getDocument(
       DATABASE_ID,
@@ -130,36 +107,24 @@ export async function createCallRequestAction(input: {
     throw new Error('A client is required.');
   }
 
-  // Validate the checklist against the required-documents source of truth:
-  // every required document must be present and confirmed.
-  const confirmedKeys = new Set(
-    (input.documentsChecklist ?? []).filter((d) => d.confirmed).map((d) => d.key),
-  );
-  const missing = REQUIRED_DOCUMENTS.filter((d) => !confirmedKeys.has(d.key));
-  if (missing.length > 0) {
-    throw new Error(
-      `Please confirm all documents before requesting: ${missing
-        .map((d) => d.label)
-        .join(', ')}`,
-    );
-  }
+  const submitted = new Map((Array.isArray(input.documentsChecklist) ? input.documentsChecklist : [])
+    .filter(item => item && typeof item.key === 'string').map(item => [item.key, item]));
+  const snapshot: CallRequestChecklistItem[] = REQUIRED_DOCUMENTS.map(doc => {
+    const item = submitted.get(doc.key);
+    if (item?.confirmed === true && item.notApplicable !== true) {
+      return { key: doc.key, label: doc.label, confirmed: true };
+    }
+    if (doc.allowNotApplicable && item?.confirmed === false && item.notApplicable === true) {
+      return { key: doc.key, label: doc.label, confirmed: false, notApplicable: true };
+    }
+    throw new Error('Complete the document checklist before requesting a call. Check ' + doc.label + '.');
+  });
 
   const { databases } = await createAdminClient();
   const now = new Date().toISOString();
 
-  const snapshot: CallRequestChecklistItem[] = REQUIRED_DOCUMENTS.map((d) => ({
-    key: d.key,
-    label: d.label,
-    confirmed: true,
-  }));
-
-  // New requests default-assign to a Resume Team Lead. The TL can later
-  // reassign to any resume agent from the Calls page. If there's more than
-  // one resume TL, the first (alphabetical by name) owns it by default.
+  // Both lead levels receive the alert. Ownership starts with an explicit assignment.
   const resumeTeamLeads = await getResumeTeamLeads(databases);
-  const defaultAssignee =
-    [...resumeTeamLeads].sort((a, b) => a.name.localeCompare(b.name))[0] ?? null;
-
   try {
     const doc = await databases.createDocument(
       DATABASE_ID,
@@ -171,8 +136,8 @@ export async function createCallRequestAction(input: {
         status: 'not_called' as CallRequestStatus,
         requestedById: actor.$id,
         requestedByName: actor.name,
-        assignedToId: defaultAssignee?.$id ?? null,
-        assignedToName: defaultAssignee?.name ?? null,
+        assignedToId: null,
+        assignedToName: null,
         documentsChecklist: JSON.stringify(snapshot),
         chat: JSON.stringify([]),
         createdAt: now,
@@ -180,7 +145,8 @@ export async function createCallRequestAction(input: {
       },
     );
 
-    await logAuditAction(databases, {
+    await logAction({
+      targetType: 'call_request',
       action: 'CALL_REQUEST_CREATE',
       actorId: actor.$id,
       actorName: actor.name,
@@ -189,14 +155,14 @@ export async function createCallRequestAction(input: {
     });
 
     // Notify all Resume Team Leads that a new call request arrived.
-    const resumeTeamLeadIds = await getResumeTeamLeadIds(databases);
+    const resumeTeamLeadIds = resumeTeamLeads.map(lead => lead.$id);
     await createNotificationsForRecipients(databases, resumeTeamLeadIds, {
       type: 'call_request_created',
       title: 'New call request',
       body: `${actor.name} requested a call for ${input.clientName || 'a client'}.`,
       targetType: 'call_request',
       targetId: doc.$id,
-    });
+    }, new Map(resumeTeamLeads.map(lead => [lead.$id, lead])));
 
     revalidatePath('/call-requests');
     revalidatePath('/request-calls');
@@ -207,69 +173,38 @@ export async function createCallRequestAction(input: {
 }
 
 // ─── List (Resume side) ──────────────────────────────────────────────────────
-export async function listCallRequestsAction(searchQuery?: string): Promise<CallRequest[]> {
+export async function listCallRequestsAction(searchQuery = '', status = '', owner = '', page = 0) {
   const actor = await getAuthenticatedUserDoc();
-  if (!canManageCallRequests(actor)) {
-    throw new Error('You are not allowed to view call requests.');
-  }
-
+  if (!canManageCallRequests(actor)) throw new Error('You are not allowed to view call requests.');
   const { databases } = await createAdminClient();
+  const size = 50;
+  const queries = [
+    status && isValidCallRequestStatus(status) && status !== 'moved_to_marketing'
+      ? Query.equal('status', status) : Query.notEqual('status', 'moved_to_marketing'),
+    Query.orderDesc('$createdAt'), Query.limit(size), Query.offset(Math.max(0, Math.floor(page)) * size),
+  ];
+  if (!canAssignCalls(actor)) queries.push(Query.equal('assignedToId', actor.$id));
+  else if (owner === 'unassigned') queries.push(Query.isNull('assignedToId'));
+  else if (owner === 'assigned') queries.push(Query.isNotNull('assignedToId'));
+  else if (owner) queries.push(Query.equal('assignedToId', owner));
+  for (const word of searchQuery.trim().split(/\s+/).filter(Boolean)) queries.push(Query.contains('clientName', word));
   try {
-    let all: CallRequestDocument[] = [];
-    const queries = [
-      Query.notEqual('status', 'moved_to_marketing'),
-      Query.orderDesc('$createdAt')
-    ];
-
-    if (!searchQuery) {
-      queries.push(Query.limit(100));
-      const response = await databases.listDocuments(
-        DATABASE_ID,
-        COLLECTIONS.CALL_REQUESTS,
-        queries
-      );
-      all = response.documents as unknown as CallRequestDocument[];
-    } else {
-      const words = searchQuery.trim().split(/\s+/).filter(w => w.length > 0);
-      for (const word of words) {
-        queries.push(Query.contains('clientName', word));
-      }
-      queries.push(Query.limit(100)); // allow up to 100 search results
-      const response = await databases.listDocuments(
-        DATABASE_ID,
-        COLLECTIONS.CALL_REQUESTS,
-        queries
-      );
-      all = response.documents as unknown as CallRequestDocument[];
+    const result = await databases.uncachedReads.listDocuments(DATABASE_ID, COLLECTIONS.CALL_REQUESTS, queries);
+    const calls = (result.documents as unknown as CallRequest[]).filter(call => canHandleCall(actor, call));
+    // The profile form stores the relationship on the profile. Resolve the entire
+    // page in one projection, including legacy links, without a read per call.
+    const links = new Map<string, string>();
+    const missing = calls.filter(call => !call.resumeProfileId);
+    if (missing.length) {
+      const profiles = await databases.listDocuments(DATABASE_ID, COLLECTIONS.RESUME_PROFILES, [
+        Query.equal('callRequestId', missing.map(call => call.$id)),
+        Query.select(['$id', 'callRequestId']), Query.limit(100), Query.orderAsc('$createdAt'),
+      ]);
+      for (const doc of profiles.documents) if (!links.has(doc.callRequestId)) links.set(doc.callRequestId, doc.$id);
     }
-
-    // Resume Team Leads and leadership see everything. A plain resume user
-    // sees requests assigned to them plus still-unassigned ones (so they can
-    // self-pick up if the TL allows it via the UI).
-    const isLeadership =
-      actor.role === 'admin' ||
-      actor.role === 'developer' ||
-      actor.role === 'monitor' ||
-      actor.role === 'operations';
-    let filtered = all;
-    if (!isLeadership && actor.role !== 'team_lead') {
-      filtered = all.filter((r) => !r.assignedToId || r.assignedToId === actor.$id);
-    }
-
-    // Fetch Resume Team Leads so we can treat their assignments as "Unassigned" for sorting purposes
-    const tlIds = await getResumeTeamLeadIds(databases);
-
-    // Sort: Unassigned (or assigned to TL) first, then by created at
-    return filtered.sort((a, b) => {
-      const aAssigned = !!a.assignedToId && !tlIds.includes(a.assignedToId);
-      const bAssigned = !!b.assignedToId && !tlIds.includes(b.assignedToId);
-      if (aAssigned === bAssigned) {
-        const dateA = a.createdAt || (a as any).$createdAt || '';
-        const dateB = b.createdAt || (b as any).$createdAt || '';
-        return new Date(dateB).getTime() - new Date(dateA).getTime();
-      }
-      return aAssigned ? 1 : -1;
-    });
+    const rows = calls.map(call => ({ ...call, resumeProfileId: links.get(call.$id) ?? call.resumeProfileId }))
+      .sort((a, b) => Number(Boolean(a.assignedToId)) - Number(Boolean(b.assignedToId)));
+    return { rows, total: result.total, pageSize: size };
   } catch (error) {
     throw new Error(getAppwriteErrorMessage(error));
   }
@@ -314,21 +249,20 @@ export async function listMyCallRequestsAction(searchQuery?: string): Promise<Ca
 // ─── Assignment options (resume users) ───────────────────────────────────────
 export async function getCallRequestOptionsAction(): Promise<CallRequestUserOption[]> {
   const actor = await getAuthenticatedUserDoc();
-  if (!canManageCallRequests(actor)) {
-    throw new Error('You are not allowed to view call requests.');
-  }
+  if (!canAssignCalls(actor)) return [];
   const { databases } = await createAdminClient();
   const users = await listAllDocuments<User>({
     databases,
     databaseId: DATABASE_ID,
     collectionId: COLLECTIONS.USERS,
     // Only resume users are offered; legacy users without a department are sales.
-    queries: [Query.equal('department', 'resume')],
+    queries: [Query.equal('department', 'resume'), Query.equal('role', ['agent', 'team_lead', 'senior_tl']),
+      Query.select(['$id', 'name', 'email', 'role', 'department', 'isActive'])],
     pageLimit: 100,
     maxPages: 200,
   });
   return users
-    .filter((u) => u.isActive !== false)
+    .filter((u) => u.isActive !== false && ['agent', 'team_lead', 'senior_tl'].includes(u.role))
     .filter((u) => (u as unknown as { department?: string }).department === 'resume')
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((u) => ({ $id: u.$id, name: u.name, email: u.email, role: u.role }));
@@ -338,29 +272,21 @@ export async function getCallRequestOptionsAction(): Promise<CallRequestUserOpti
 export async function assignCallRequestAction(input: {
   requestId: string;
   assignedToId: string;
+  previousOwnerId: string | null;
 }) {
   const actor = await getAuthenticatedUserDoc();
-  // Only resume TL / leadership assign.
-  const isLeadership =
-    actor.role === 'admin' ||
-    actor.role === 'developer' ||
-    actor.role === 'monitor' ||
-    actor.role === 'operations';
-  if (!isLeadership && actor.role !== 'team_lead') {
-    throw new Error('Only the Resume team lead can assign call requests.');
-  }
-  if (!isResumeSide(actor)) {
-    throw new Error('Only the Resume team can assign call requests.');
-  }
-
+  if (!canAssignCalls(actor)) throw new Error('Only Resume leads and leadership can assign calls.');
   const { databases } = await createAdminClient();
-  const request = await getCallRequestDocument(databases, input.requestId);
-
-  const assignee = (await databases.getDocument(
-    DATABASE_ID,
-    COLLECTIONS.USERS,
-    input.assignedToId,
-  )) as unknown as User;
+  const [request, assignee] = await Promise.all([
+    getCallRequestDocument(databases.uncachedReads, input.requestId),
+    databases.uncachedReads.getDocument(DATABASE_ID, COLLECTIONS.USERS, input.assignedToId) as unknown as Promise<User>,
+  ]);
+  if (!canReceiveCall(actor, assignee)) throw new Error('Assignee is unavailable.');
+  if ((request.assignedToId ?? null) !== input.previousOwnerId) throw new Error('This call was reassigned. Refresh the queue.');
+  const leads = await getResumeTeamLeads(databases.uncachedReads);
+  if (actor.role === 'team_lead' && leads.some(lead => lead.$id === request.assignedToId && lead.role === 'senior_tl')) {
+    throw new Error('Only a Senior TL or leadership can reassign a Senior TL’s call.');
+  }
 
   try {
     await databases.updateDocument(DATABASE_ID, COLLECTIONS.CALL_REQUESTS, request.$id, {
@@ -369,7 +295,8 @@ export async function assignCallRequestAction(input: {
       updatedAt: new Date().toISOString(),
     });
 
-    await logAuditAction(databases, {
+    await logAction({
+      targetType: 'call_request',
       action: 'CALL_REQUEST_ASSIGN',
       actorId: actor.$id,
       actorName: actor.name,
@@ -378,7 +305,7 @@ export async function assignCallRequestAction(input: {
     });
 
     // Notify the assignee, plus the resume TLs for visibility.
-    const resumeTeamLeadIds = await getResumeTeamLeadIds(databases);
+    const resumeTeamLeadIds = leads.map(lead => lead.$id);
     await createNotificationsForRecipients(
       databases,
       [assignee.$id, ...resumeTeamLeadIds],
@@ -389,10 +316,11 @@ export async function assignCallRequestAction(input: {
         targetType: 'call_request',
         targetId: request.$id,
       },
+      new Map([...leads, assignee].map(user => [user.$id, user])),
     );
 
     revalidatePath('/call-requests');
-    return { requestId: request.$id };
+    return { requestId: request.$id, assignedToId: assignee.$id, assignedToName: assignee.name };
   } catch (error) {
     throw new Error(getAppwriteErrorMessage(error));
   }
@@ -412,8 +340,9 @@ export async function updateCallRequestStatusAction(input: {
   }
 
   const { databases } = await createAdminClient();
-  const request = await getCallRequestDocument(databases, input.requestId);
+  const request = await getCallRequestDocument(databases.uncachedReads, input.requestId);
 
+  if (!canHandleCall(actor, request)) throw new Error('This call is not assigned to you.');
   const label = STATUS_LABELS[input.status];
   const chat = parseChat(request.chat);
   // Append a system line so the conversation reflects the status change — this
@@ -434,7 +363,8 @@ export async function updateCallRequestStatusAction(input: {
       updatedAt: new Date().toISOString(),
     });
 
-    await logAuditAction(databases, {
+    await logAction({
+      targetType: 'call_request',
       action: 'CALL_REQUEST_STATUS',
       actorId: actor.$id,
       actorName: actor.name,
@@ -466,15 +396,14 @@ export async function updateCallRequestStatusAction(input: {
         title: 'Call status updated',
         body: `${request.clientName}: status changed to "${label}".`,
         targetType: 'call_request',
+        targetId: request.$id,
       });
-
-
     }
 
     revalidatePath('/call-requests');
     revalidatePath('/request-calls');
     revalidatePath('/resume');
-    return { requestId: request.$id, status: input.status };
+    return { requestId: request.$id, status: input.status, message: chat[chat.length - 1] };
   } catch (error) {
     throw new Error(getAppwriteErrorMessage(error));
   }
@@ -492,12 +421,12 @@ export async function postCallRequestMessageAction(input: {
   }
 
   const { databases } = await createAdminClient();
-  const request = await getCallRequestDocument(databases, input.requestId);
+  const request = await getCallRequestDocument(databases.uncachedReads, input.requestId);
 
   // Only the two legitimate parties may post: the Sales requester who raised
   // the request, or a Resume-side user (assignee / TL / leadership).
   const isRequester = actor.$id === request.requestedById;
-  if (!isRequester && !isResumeSide(actor)) {
+  if (!isRequester && !canHandleCall(actor, request)) {
     throw new Error('You are not allowed to post in this chat.');
   }
 
@@ -523,7 +452,8 @@ export async function postCallRequestMessageAction(input: {
       updatedAt: new Date().toISOString(),
     });
 
-    await logAuditAction(databases, {
+    await logAction({
+      targetType: 'call_request',
       action: 'CALL_REQUEST_MESSAGE',
       actorId: actor.$id,
       actorName: actor.name,
@@ -562,28 +492,26 @@ export async function createProfileFromCallRequestAction(requestId: string) {
   }
 
   const { databases } = await createAdminClient();
-  const request = await getCallRequestDocument(databases, requestId);
+  const request = await getCallRequestDocument(databases.uncachedReads, requestId);
 
-  const existingProfiles = await databases.listDocuments(
-    DATABASE_ID,
-    COLLECTIONS.RESUME_PROFILES,
-    [Query.equal('callRequestId', request.$id), Query.limit(1)]
-  );
-  
-  if (existingProfiles.total > 0) {
-    throw new Error('A Resume Profile has already been created for this call request.');
-  }
+  if (!canHandleCall(actor, request) || request.status !== 'call_done') throw new Error('Complete the assigned call first.');
+  const existingId = request.resumeProfileId || await findCallProfile(databases.uncachedReads, request.$id);
+  if (existingId) return { $id: existingId };
 
   const now = new Date().toISOString();
+  const profileId = callProfileId(request.$id);
+  await scheduleResumeDeadline(profileId, RESUME_PROFILE_STAGES[0], now);
   const createdProfile = await databases.createDocument(
     DATABASE_ID,
     COLLECTIONS.RESUME_PROFILES,
-    ID.unique(),
+    profileId,
     {
       callRequestId: request.$id,
       leadId: request.leadId ?? null,
       candidateName: request.clientName,
-      stage: 'Draft & Approval',
+      stage: RESUME_PROFILE_STAGES[0],
+      complianceStatus: null,
+      movedToMarketing: false,
       assignedToId: request.assignedToId ?? actor.$id,
       assignedToName: request.assignedToName ?? actor.name,
       createdBy: actor.$id,
@@ -593,6 +521,7 @@ export async function createProfileFromCallRequestAction(requestId: string) {
     }
   );
 
+  await linkCallProfile(databases, request.$id, createdProfile.$id);
   const resumeTeamLeadIds = await getResumeTeamLeadIds(databases);
   const recipients = [
     request.assignedToId ?? actor.$id,
@@ -601,25 +530,15 @@ export async function createProfileFromCallRequestAction(requestId: string) {
   await createNotificationsForRecipients(databases, recipients, {
     type: 'resume_profile_created',
     title: 'Sent to Resume Profiles',
-    body: `${request.clientName} call completed and moved to Resume Profiles page (Stage: Draft & Approval).`,
+    body: `${request.clientName} call completed and moved to Resume Profiles page (Stage: ${RESUME_PROFILE_STAGES[0]}).`,
     targetType: 'resume_profile',
     targetId: createdProfile.$id,
   });
 
-  await databases.updateDocument(
-    DATABASE_ID,
-    COLLECTIONS.CALL_REQUESTS,
-    request.$id,
-    {
-      status: 'call_done',
-      resumeProfileId: createdProfile.$id,
-      updatedAt: new Date().toISOString(),
-    }
-  );
 
   revalidatePath('/call-requests');
   revalidatePath('/request-calls');
   revalidatePath('/resume');
   
-  return JSON.parse(JSON.stringify(createdProfile));
+  return { $id: createdProfile.$id };
 }

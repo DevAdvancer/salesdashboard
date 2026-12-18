@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { getResumeReportsAction } from "@/app/actions/resume-reports";
 import { DashboardDateRange } from "@/components/dashboard/dashboard-date-range";
 import { getTodayEst } from "@/lib/utils/est-date";
-import { formatEasternDateTime } from "@/lib/utils/eastern-date";
+import { easternDayBounds } from '@/lib/utils/reporting-period';
 import { format } from "date-fns";
 import { PhoneCall, CheckCircle2, Clock } from "lucide-react";
 import type { DateRange } from "@/lib/utils/dashboard-kpi";
@@ -24,18 +24,15 @@ export default function ResumeReportsPage() {
 
   useEffect(() => {
     if (!dateRange.from) return;
-    const start = new Date(dateRange.from);
-    start.setHours(0, 0, 0, 0);
-    
-    const end = dateRange.to ? new Date(dateRange.to) : new Date(dateRange.from);
-    end.setHours(23, 59, 59, 999);
-
+    const { from, to } = easternDayBounds(dateRange.from, dateRange.to || dateRange.from);
+    let cancelled = false;
     setLoading(true);
     setError(null);
-    getResumeReportsAction(start.toISOString(), end.toISOString())
-      .then(setData)
-      .catch((err) => setError(err.message))
-      .finally(() => setLoading(false));
+    Promise.resolve().then(() => cancelled ? null : getResumeReportsAction(from, to))
+      .then(result => { if (!cancelled) setData(result); })
+      .catch(() => { if (!cancelled) setError('Could not load the Resume report. Please try again.'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [dateRange]);
 
   return (

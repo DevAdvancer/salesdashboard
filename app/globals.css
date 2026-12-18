@@ -822,3 +822,34 @@
 }
 
 
+
+/* Call chat is shared by the Resume and Sales call tables. */
+.call-chat {
+  --chat-accent: #2455c9;
+  --chat-contrast: #fff;
+  --chat-focus: color-mix(in srgb, var(--chat-accent) 22%, transparent);
+  --muted-foreground: color-mix(in srgb, var(--ink) 74%, var(--canvas));
+  white-space: normal;
+}
+.dark .call-chat {
+  --chat-accent: #93bcff;
+  --chat-contrast: #081733;
+}
+.call-chat-mine {
+  background: color-mix(in srgb, var(--chat-accent) 12%, var(--card));
+  border-color: color-mix(in srgb, var(--chat-accent) 32%, var(--card));
+}
+.call-chat-send {
+  background: var(--chat-accent);
+  color: var(--chat-contrast);
+}
+html[data-crm-theme="christmas"] .call-chat {
+  --chat-accent: var(--primary);
+  --chat-contrast: var(--holiday-active-text);
+}
+
+.call-chat-send:enabled:hover { filter: brightness(0.93); }
+.call-chat-send:disabled {
+  background: var(--muted);
+  color: var(--muted-foreground);
+}

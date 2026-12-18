@@ -1,6 +1,9 @@
 {
   "regions": ["sin1"],
   "functions": {
+    "app/api/cron/resume-sla/route.ts": {
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "resume-stage-deadlines" }]
+    },
     "app/api/extension/linkedin/route.ts": {
       "regions": ["sin1"]
     }

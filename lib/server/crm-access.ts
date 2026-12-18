@@ -106,7 +106,11 @@ async function readSecurityIdentity(jar: CookieReader, passToken?: string | null
       if (effective.$id !== impersonation.targetId || effective.impersonatorUserId !== account.$id) {
         throw new CrmAccessError(403, 'Appwrite could not authorize this impersonation.', 'IMPERSONATION_DENIED');
       }
-      return { account: effective, session, user: await checkedUser(effective), operator: { account, user: operatorUser } };
+      const targetUser = await checkedUser(effective);
+      if (targetUser.role === 'compliance' && operatorUser.role !== 'admin') {
+        throw new CrmAccessError(403, 'Could not switch users.', 'IMPERSONATION_DENIED');
+      }
+      return { account: effective, session, user: targetUser, operator: { account, user: operatorUser } };
     }
     // The native session above is validated live. Only the user record and access
     // decision the proxy just read for this same request are reused, and only when

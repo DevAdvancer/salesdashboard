@@ -36,16 +36,17 @@ function formatRoleLabel(role: UserRole) {
 const APP_VERSION = '6.0';
 
 export default function SettingsPage() {
+  const { activeDashboard } = useAuth();
   return (
     <ProtectedRoute componentKey="settings">
-      <SettingsContent />
+      <SettingsContent key={activeDashboard} />
     </ProtectedRoute>
   );
 }
 
 function SettingsContent() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, activeDashboard } = useAuth();
   const { toast } = useToast();
   const [name, setName] = useState('');
   const [currentPassword, setCurrentPassword] = useState('');
@@ -68,17 +69,17 @@ function SettingsContent() {
     if (!canManageReportEmails) return;
     let active = true;
     setLoadingReportEmails(true);
-    getReportEmailSettingsAction()
+    getReportEmailSettingsAction(activeDashboard)
       .then((emails) => { if (active) setReportEmails(emails.join('\n')); })
       .catch((error) => { if (active) toast({ title: 'Unable to load report recipients', description: error instanceof Error ? error.message : undefined, variant: 'destructive' }); })
       .finally(() => { if (active) setLoadingReportEmails(false); });
     return () => { active = false; };
-  }, [canManageReportEmails, toast]);
+  }, [activeDashboard, canManageReportEmails, toast]);
 
   const saveReportEmails = async () => {
     setSavingReportEmails(true);
     try {
-      const emails = await saveReportEmailSettingsAction(reportEmails);
+      const emails = await saveReportEmailSettingsAction(reportEmails, activeDashboard);
       setReportEmails(emails.join('\n'));
       toast({ title: 'Report recipients saved' });
     } catch (error) {
@@ -310,7 +311,9 @@ function SettingsContent() {
         <Card>
           <CardHeader>
             <CardTitle>Scheduled report emails</CardTitle>
-            <CardDescription>Daily Summary, Target Report, and LinkedIn withdrawal report emails go only to the addresses listed here. Leave this empty to pause report emails.</CardDescription>
+            <CardDescription>{activeDashboard === 'resume'
+              ? 'Save recipients for future Resume reports. Reports are currently unscheduled.'
+              : 'Daily Summary, Target Report, and LinkedIn withdrawal report emails go only to the addresses listed here. Leave this empty to pause report emails.'}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <Label htmlFor="report-emails">Recipient email addresses</Label>
@@ -329,7 +332,7 @@ function SettingsContent() {
         </Card>
       )}
 
-      <TargetEmailSender enabled={canManageReportEmails} />
+      {canManageReportEmails && activeDashboard === 'sales' && <TargetEmailSender enabled />}
 
       <div className="grid gap-6 xl:grid-cols-3">
         <Card className="xl:col-span-2">

@@ -2,7 +2,7 @@ import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import { ProtectedRoute } from '@/components/protected-route';
 import { TableSkeleton } from '@/components/ui/skeleton';
-import { getResumeProfileByIdAction, getResumeProfileOptionsAction } from '@/app/actions/resume-profiles';
+import { getResumeProfileByIdAction, getResumeAssignableUsersAction } from '@/app/actions/resume-profiles';
 import { ResumeProfileDetail } from '@/components/resume/resume-profile-detail';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +15,7 @@ export default async function ResumeProfileDetailPage({ params }: PageProps) {
   const resolvedParams = await Promise.resolve(params);
   const [profile, options] = await Promise.all([
     getResumeProfileByIdAction(resolvedParams.id),
-    getResumeProfileOptionsAction(),
+    getResumeAssignableUsersAction(),
   ]);
 
   if (!profile) {

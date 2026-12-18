@@ -12,12 +12,22 @@
 export interface RequiredDocument {
   key: string;
   label: string;
+  allowNotApplicable?: boolean;
 }
 
-export const REQUIRED_DOCUMENTS: RequiredDocument[] = [
-  { key: 'resume', label: 'Updated resume' },
-  { key: 'id_proof', label: 'Government ID proof' },
-  { key: 'work_authorization', label: 'Work authorization / visa status' },
-  { key: 'contact_details', label: 'Verified contact details (phone & email)' },
-  { key: 'job_preferences', label: 'Job role & location preferences' },
+export const REQUIRED_DOCUMENTS: readonly RequiredDocument[] = [
+  { key: 'cpt_offer_letter', label: 'CPT offer letter' },
+  { key: 'opt_i20_sevis', label: 'Updated OPT I-20 / SEVIS screenshot' },
+  { key: 'opt_offer_letter', label: 'OPT offer letter' },
+  { key: 'stem_opt_i20_sevis', label: 'Updated STEM OPT I-20 / SEVIS screenshot' },
+  { key: 'stem_opt_offer_letter', label: 'STEM OPT offer letter' },
+  { key: 'ead', label: 'EAD (OPT, STEM OPT, asylum, or green card)' },
+  { key: 'passport', label: 'Passport' },
+  { key: 'i983', label: 'I-983' },
+  { key: 'i129', label: 'I-129' },
+  { key: 'i797', label: 'I-797' },
+  { key: 'bachelor_transcript_degree', label: 'Bachelor’s transcript / degree' },
+  { key: 'master_transcript_degree', label: 'Master’s transcript / degree' },
+  { key: 'certifications', label: 'Certifications (copies)' },
+  { key: 'previous_experience_letters', label: 'Previous employment offer and relieving letters for India and the USA (if applicable)', allowNotApplicable: true },
 ];

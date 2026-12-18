@@ -7,10 +7,11 @@ import { ResumeProfilesClient } from '@/components/resume/resume-profiles-client
 export const dynamic = 'force-dynamic';
 
 export default async function ResumeProfilesPage({
-  searchParams,
+  searchParams: params,
 }: {
-  searchParams: { [key: string]: string | string[] | undefined };
+  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }) {
+  const searchParams = await params;
   const page = typeof searchParams.page === 'string' ? parseInt(searchParams.page, 10) : 1;
   const search = typeof searchParams.search === 'string' ? searchParams.search : undefined;
   const stage = typeof searchParams.stage === 'string' ? searchParams.stage : 'all';

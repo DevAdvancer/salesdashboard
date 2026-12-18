@@ -43,6 +43,23 @@ it('keeps ordinary users within their department and refuses generic lead/admin 
   await readBrowserDocument(COLLECTIONS.USERS, null, []);
   expect(db.listDocuments.mock.calls[0][2]).toContain(Query.equal('department', 'sales'));
 });
+it('exposes another compliance account only to admins, including in paginated results', async () => {
+  const roles = fc.constantFrom('admin', 'developer', 'operations', 'monitor', 'senior_tl', 'team_lead', 'agent', 'lead_generation', 'compliance');
+  await fc.assert(fc.asyncProperty(roles, fc.boolean(), async (role, isActive) => {
+    const viewer = { ...actor, role, department: 'resume' };
+    const other = { $id: 'reviewer', role: 'compliance', department: 'resume', isActive };
+    (resolveSecurityIdentity as jest.Mock).mockResolvedValue({ user: viewer });
+    db.getDocument.mockResolvedValue(other);
+    db.listDocuments.mockResolvedValue({ documents: [other], total: 1 });
+    const page = await readBrowserDocument(COLLECTIONS.USERS, null, []) as any;
+    expect(page.documents).toHaveLength(role === 'admin' ? 1 : 0);
+    expect(db.listDocuments.mock.calls.at(-1)[2].includes(Query.notEqual('role', 'compliance'))).toBe(role !== 'admin');
+    const lookup = readBrowserDocument(COLLECTIONS.USERS, other.$id, []);
+    if (role === 'admin') await expect(lookup).resolves.toMatchObject({ $id: other.$id });
+    else await expect(lookup).rejects.toThrow('User not found');
+    await expect(readBrowserDocument(COLLECTIONS.USERS, viewer.$id, [])).resolves.toMatchObject({ $id: viewer.$id });
+  }));
+});
 it('rejects arbitrary user projections, including wildcard and nested queries', () => {
   fc.assert(fc.property(fc.constantFrom('*', 'notificationEmails', 'password', 'preferences.*'), column => {
     expect(() => validateBrowserQueries([Query.select([column])])).toThrow('projection');

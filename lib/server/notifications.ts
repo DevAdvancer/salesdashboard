@@ -14,13 +14,15 @@ interface CreateNotificationInput {
   targetType?: string | null;
 }
 
-type RecipientDocument = { $id?: string; isActive?: unknown; notificationsEnabled?: unknown; notificationEmails?: string };
+type RecipientDocument = { department?: string; $id?: string; isActive?: unknown; notificationsEnabled?: unknown; notificationEmails?: string };
 
 export async function createNotificationRecord(
   databases: Databases,
   input: CreateNotificationInput,
   /** The recipient's user document when the caller just read it; skips a re-read. */
-  knownRecipient?: RecipientDocument
+  knownRecipient?: RecipientDocument,
+  // A stable notification ID also gates the email on replayed SLA jobs.
+  notificationId?: string,
 ) {
   // Check the current user status before writing any in-app notification or email.
   const recipient: RecipientDocument = knownRecipient
@@ -30,7 +32,7 @@ export async function createNotificationRecord(
   const record = await databases.createDocument(
     DATABASE_ID,
     COLLECTIONS.NOTIFICATIONS,
-    ID.unique(),
+    notificationId ?? ID.unique(),
     {
       recipientId: input.recipientId,
       type: input.type,
@@ -47,7 +49,7 @@ export async function createNotificationRecord(
   queuePushToUser(input.recipientId, { title: input.title, body: input.body, tag: record.$id,
     url: getNotificationLink(input.targetId, input.targetType)?.replace(CRM_PUBLIC_URL, '') || '/notifications' });
 
-  await sendEmailForNotification(
+  const deliverEmail = () => sendEmailForNotification(
     input.recipientId, 
     input.title, 
     input.body, 
@@ -56,6 +58,13 @@ export async function createNotificationRecord(
     recipient
   ).catch(console.error);
 
+  // Persist the bell alert first. Gmail must not delay call edits or chat.
+  if (input.targetType === 'call_request') {
+    const { after } = await import('next/server');
+    after(deliverEmail);
+  } else {
+    await deliverEmail();
+  }
   return record;
 }
 
@@ -81,6 +90,8 @@ async function sendEmailForNotification(
   // Read moments earlier by createNotificationRecord; no second user read.
   dbUser: RecipientDocument = {}
 ) {
+  const resumeAlert = targetType === 'resume_profile' || targetType === 'call_request';
+  if (resumeAlert && dbUser.notificationsEnabled === false) return;
   const { users } = await createAdminClient();
   
   try {
@@ -103,17 +114,26 @@ async function sendEmailForNotification(
       const additionalEmailsStr = (dbUser?.notificationEmails || '').trim();
       let toEmails = [authUser.email];
 
-      // Remove the hardcoded override for abhirupvizva@gmail.com, as they can now set it in settings.
-      // Or keep it as a fallback if they haven't explicitly set additional emails?
-      // "again report mail is going to abhirupvizva@gmail.com this email address. in setting page give options to enable or disable email notification and a text areawhere they can mention particular email they want to share the notifciation too."
-      // Let's remove the hardcoded override.
-
       if (additionalEmailsStr) {
-        const extraEmails = additionalEmailsStr.split(',').map((e: string) => e.trim()).filter(Boolean);
-        toEmails = extraEmails;
+        toEmails = resumeAlert
+          ? [...new Set(additionalEmailsStr.split(/[,;\s]+/).map(email => email.toLowerCase()).filter(Boolean))]
+          : additionalEmailsStr.split(',').map(e => e.trim()).filter(Boolean);
       }
 
-      const link = getNotificationLink(targetId, targetType);
+      const link = targetType === 'call_request' && dbUser.department === 'resume'
+        ? CRM_PUBLIC_URL + '/call-requests' : getNotificationLink(targetId, targetType);
+      if (resumeAlert) {
+        // A short transactional message avoids embedded chat HTML and tracking links.
+        const result = await sendNotificationEmail({
+          to: toEmails.join(','),
+          subject: 'CRM HUB | Resume | ' + title.replace(/[\r\n]+/g, ' '),
+          text: [body, link ? 'Open in CRM: ' + link : '', 'CRM HUB · Resume notifications'].filter(Boolean).join('\n\n'),
+          html: '',
+          resumeAlert: true,
+        });
+        if (!result) console.error('Resume notification email was not submitted', { targetType });
+        return;
+      }
       const linkHtml = link 
         ? `<div style="margin-top: 25px;"><a href="${link}" style="display: inline-block; background-color: #2563eb; color: #ffffff; text-decoration: none; padding: 10px 18px; border-radius: 6px; font-weight: 500; font-size: 14px;">View in CRM</a></div>` 
         : '';

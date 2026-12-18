@@ -1,17 +1,37 @@
-import type { ResumeProfileStage } from '@/lib/types';
+import { RESUME_PROFILE_STAGES, type ResumeProfileStage } from '@/lib/types';
 
-/**
- * SLA thresholds in milliseconds for each Resume Profile stage.
-import type { ResumeProfileStage } from '@/lib/types';
-
-/**
- * SLA thresholds in milliseconds for each Resume Profile stage.
- * If a profile remains in the stage longer than this duration without changing stage,
- * an alert notification will be triggered to the assigned agent and Resume Team Leads.
- */
-export const RESUME_STAGE_SLA_MS: Record<ResumeProfileStage, number | null> = {
-  'Draft & Approval': 2 * 60 * 60 * 1000, // 2 hours
-  'Sent': 3 * 60 * 60 * 1000, // 3 hours
-  'Modification /Approval (candidate/client)': 2 * 60 * 60 * 1000, // 2 hours
-  'Doc Missing (Not calculated in the timeline)': null, // Excluded from timeline/alert
+const HOUR = 60 * 60 * 1000;
+export const RESUME_STAGE_SLA_MS: Record<ResumeProfileStage, number> = {
+  'Tenure making': 2 * HOUR,
+  Approval: HOUR,
+  Formatting: 3 * HOUR,
+  Sent: HOUR,
+  'Modification/Approval': 24 * HOUR,
 };
+
+export const MARKETING_READY_STAGE: ResumeProfileStage = 'Modification/Approval';
+
+// Interpret old labels without changing stored timestamps or compliance decisions.
+const aliases: Partial<Record<ResumeProfileStage, string[]>> = {
+  'Tenure making': ['Draft', 'Draft & Approval', '1. Draft & Approval', '1. Draft'],
+  'Modification/Approval': ['Modification /Approval (candidate/client)', '3. Modification /Approval (candidate/client)', 'Modification / Approval (candidate/client)'],
+  Sent: ['2. Sent'],
+};
+
+export function storedStageNames(stage: ResumeProfileStage) {
+  return [stage, ...(aliases[stage] ?? [])];
+}
+
+export function resumeStageName(value: string) {
+  const label = (value || '').replace(/^\d+\.\s*/, '').trim();
+  if (label.startsWith('Doc Missing')) return 'Doc Missing';
+  return RESUME_PROFILE_STAGES.find(stage => stage === label || aliases[stage]?.includes(label)) ?? label;
+}
+
+export function stageSlaLabel(value: string) {
+  const label = resumeStageName(value);
+  const stage = RESUME_PROFILE_STAGES.find(name => name === label);
+  if (!stage) return label === 'Doc Missing' ? 'Paused' : 'No SLA';
+  const hours = RESUME_STAGE_SLA_MS[stage] / HOUR;
+  return hours + (hours === 1 ? ' hour' : ' hours');
+}

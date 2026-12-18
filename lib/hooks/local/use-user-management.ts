@@ -98,7 +98,7 @@ export function useUserManagement() {
   const canCreateLeadGeneration = isAdmin || isDeveloper || isTeamLead || isSeniorTL;
   const canCreateMonitor = isAdmin || isDeveloper;
   const canCreateOperations = isAdmin || isDeveloper;
-  const canCreateCompliance = (isAdmin || isDeveloper) && isResumeCreateView;
+  const canCreateCompliance = user?.role === "admin" && isResumeCreateView;
 
   useEffect(() => {
     if (isResumeOnlyRole(createRole) && !isResumeCreateView) {
@@ -422,7 +422,8 @@ export function useUserManagement() {
       await updateUserAction({
         userId: editingUser.$id,
         role,
-        teamLeadId: (role === "agent" || role === "lead_generation") ? selectedTeamLeadId || null : null,
+        teamLeadId: (role === "agent" || role === "lead_generation" ||
+          (role === "team_lead" && editDepartment === "resume")) ? selectedTeamLeadId || null : null,
         branchIds: selectedBranchIds,
         primaryBranchId: selectedBranchIds.length > 1 ? selectedPrimaryBranchId : null,
         email: emailChanged ? trimmedEmail : undefined,
@@ -624,7 +625,7 @@ export function useUserManagement() {
 
   const filteredUsers = useMemo(() => {
     const query = search.trim().toLowerCase();
-    let result = users.filter((target) => (target.isActive !== false) === (statusFilter === 'active'));
+    let result = users.filter((target) => (user?.role === "admin" || target.role !== "compliance") && (target.isActive !== false) === (statusFilter === 'active'));
 
     const isLeadership = (role?: string) =>
       role === "admin" || role === "developer" || role === "monitor" || role === "operations";
@@ -660,7 +661,7 @@ export function useUserManagement() {
     }
 
     return result;
-  }, [branchMap, search, users, departmentFilter, activeDashboard, statusFilter]);
+  }, [branchMap, search, users, departmentFilter, activeDashboard, statusFilter, user?.role]);
 
   const inactiveHandoffUserIds = useMemo(() => user && statusFilter === 'inactive'
     ? users.filter(target => target.isActive === false && canDeactivateUser(user, target)).map(target => target.$id).sort()
@@ -691,9 +692,11 @@ export function useUserManagement() {
 
   useEffect(() => {
     if (!selectedTeamLeadId) return;
+    if (editingUser?.department === 'resume' && editingUser.role === 'team_lead'
+      && editRole === 'team_lead' && editingUser.teamLeadId === selectedTeamLeadId) return;
     const stillValid = teamLeadOptions.some((tl) => tl.$id === selectedTeamLeadId);
     if (!stillValid) setSelectedTeamLeadId(null);
-  }, [teamLeadOptions, selectedTeamLeadId]);
+  }, [teamLeadOptions, selectedTeamLeadId, editingUser, editRole]);
 
   return {
     user, isAdmin, isDeveloper, isTeamLead, isMonitor, isOperations, activeDashboard,

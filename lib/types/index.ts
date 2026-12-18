@@ -222,6 +222,7 @@ export interface CallRequestChecklistItem {
   key: string;
   label: string;
   confirmed: boolean;
+  notApplicable?: boolean;
 }
 
 export interface CallRequest {
@@ -244,18 +245,15 @@ export interface CallRequest {
   resumeProfileId?: string | null;
 }
 
-export type ResumeProfileStage =
-  | 'Draft & Approval'
-  | 'Sent'
-  | 'Modification /Approval (candidate/client)'
-  | 'Doc Missing (Not calculated in the timeline)';
-
-export const RESUME_PROFILE_STAGES: ResumeProfileStage[] = [
-  'Draft & Approval',
+export const RESUME_PROFILE_STAGES = [
+  'Tenure making',
+  'Approval',
+  'Formatting',
   'Sent',
-  'Modification /Approval (candidate/client)',
-  'Doc Missing (Not calculated in the timeline)',
-];
+  'Modification/Approval',
+] as const;
+
+export type ResumeProfileStage = typeof RESUME_PROFILE_STAGES[number];
 
 export type ResumeProfileDataValue =
   | string
@@ -531,6 +529,14 @@ export interface ChatMessage {
 
 // Audit Log types
 export type AuditLogAction =
+  | 'CALL_REQUEST_CREATE'
+  | 'CALL_REQUEST_ASSIGN'
+  | 'CALL_REQUEST_STATUS'
+  | 'CALL_REQUEST_MESSAGE'
+  | 'resume_profile.created'
+  | 'resume_profile.updated'
+  | 'resume_profile.deleted'
+  | 'resume_profile.moved_to_marketing'
   | 'USER_CREATE'
   | 'USER_UPDATE'
   | 'USER_DELETE'

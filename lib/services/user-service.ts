@@ -81,7 +81,7 @@ export async function getUsersByBranch(branchId: string): Promise<User[]> {
 /**
  * Get all users whose branchIds overlap with the given array
  */
-export async function getUsersByBranches(branchIds: string[]): Promise<User[]> {
+export async function getUsersByBranches(branchIds: string[], limit?: number): Promise<User[]> {
   if (!branchIds.length) return [];
   try {
     const response = await databases.listDocuments(
@@ -95,7 +95,8 @@ export async function getUsersByBranches(branchIds: string[]): Promise<User[]> {
           // However, we can map them and construct a larger Query.or. But Appwrite supports
           // Query.equal('attr', [array]) to match any of the array values!
           Query.equal('branchId', branchIds)
-        ])
+        ]),
+        ...(limit === undefined ? [] : [Query.limit(limit)]),
       ]
     );
     return response.documents.map(mapDocToUser).filter(u => isUserVisible(u));

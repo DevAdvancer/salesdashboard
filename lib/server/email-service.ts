@@ -244,8 +244,8 @@ const transporter = nodemailer.createTransport({
   },
 });
 
-export async function sendNotificationEmail({ to, cc, subject, html, text, allowAllRecipients = false, attachments = [] }: {
-  to: string; cc?: string; subject: string; html: string; text?: string; allowAllRecipients?: boolean;
+export async function sendNotificationEmail({ to, cc, subject, html, text, allowAllRecipients = false, attachments = [], resumeAlert = false }: {
+  to: string; cc?: string; subject: string; html: string; text?: string; allowAllRecipients?: boolean; resumeAlert?: boolean;
   attachments?: Array<{ filename: string; content: string | Buffer; contentType: string }>;
 }) {
   const allowed = (list: string) => list.split(',').map(e => e.trim()).filter(e => e && (allowAllRecipients || (
@@ -275,13 +275,13 @@ export async function sendNotificationEmail({ to, cc, subject, html, text, allow
   }
 
   try {
-    const info = await transporter.sendMail({
+    const submit = () => transporter.sendMail({
       from: process.env.GMAIL_USER,
       replyTo: process.env.GMAIL_USER,
       to: filteredTo,
       ...(ccList.length ? { cc: ccList.join(', ') } : {}),
       subject,
-      html: renderCrmEmail({ title: subject, html, crmUrl: CRM_PUBLIC_URL }),
+      ...(!resumeAlert && { html: renderCrmEmail({ title: subject, html, crmUrl: CRM_PUBLIC_URL }) }),
       text,
       attachments,
       xMailer: false, // Disables X-Mailer header to prevent Outlook from flagging as automated spam
@@ -291,6 +291,24 @@ export async function sendNotificationEmail({ to, cc, subject, html, text, allow
         'Importance': 'Normal'
       }
     });
+    const info = await submit().catch(async error => {
+      // A temporary SMTP rejection means the provider did not accept the
+      // envelope. Never replay timeouts or an accepted/partially accepted send.
+      const code = error?.responseCode;
+      if (!resumeAlert || !(code >= 400 && code < 500)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      return submit();
+    });
+    if (resumeAlert) {
+      const accepted = info.accepted?.length ?? 0;
+      const rejected = info.rejected?.length ?? 0;
+      if (rejected || accepted !== toList.length) {
+        console.error('[resume-mail] Incomplete SMTP acceptance', { accepted, rejected, expected: toList.length, messageId: info.messageId });
+      } else {
+        console.info('[resume-mail] SMTP accepted', { accepted, messageId: info.messageId });
+      }
+      return accepted ? info : null;
+    }
     console.log(`[email-service] Successfully sent email to ${filteredTo}${ccList.length ? ` (cc ${ccList.length})` : ''}. MessageId: ${info.messageId}`);
     return info;
   } catch (error) {

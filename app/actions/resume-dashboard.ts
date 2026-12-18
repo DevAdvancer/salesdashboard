@@ -7,7 +7,8 @@ import { COLLECTIONS, DATABASE_ID } from '@/lib/constants/appwrite';
 import { getAuthenticatedUserDoc } from '@/lib/server/current-user';
 import { isResumeSide } from '@/lib/utils/resume-helpers';
 import { getAgentsByTeamLead } from '@/lib/services/user-service';
-import type { ResumeProfile } from '@/lib/types';
+import { resumeStageName } from '@/lib/constants/resume-sla';
+import { RESUME_PROFILE_STAGES, type ResumeProfile } from '@/lib/types';
 import { Query } from 'node-appwrite';
 import { listAllDocuments } from '@/lib/server/appwrite-pagination';
 
@@ -19,7 +20,7 @@ export interface DateRange {
 export interface ResumeDashboardData {
   topMetrics: {
     totalActive: number;
-    inFormatting: number;
+    inTenureMaking: number;
     inMarketing: number;
     placed: number;
   };
@@ -36,6 +37,8 @@ export interface ResumeDashboardData {
   complianceOverview: {
     pending: number;
     approved: number;
+    rejected: number;
+    unknown: number;
   };
   recentActivities: Array<{
     id: string;
@@ -48,13 +51,13 @@ export interface ResumeDashboardData {
 }
 
 const STAGE_COLORS: Record<string, string> = {
-  'Draft & Approval': '#94a3b8', // slate-400
-  '1. Need Documents': '#f87171', // red-400
-  '2. Formatting': '#fbbf24', // amber-400
-  '3. Technical': '#34d399', // emerald-400
-  '4. Marketing': '#a78bfa', // violet-400
-  'Marketing': '#a78bfa',
-  'Placed': '#38bdf8', // sky-400
+  'Tenure making': '#6474dc',
+  Approval: '#eaa032',
+  Formatting: '#e05a68',
+  'Sent': '#0eae99',
+  'Modification/Approval': '#a477df',
+  Marketing: '#0284c7',
+  Placed: '#16a34a',
 };
 
 export async function getResumeDashboardDataAction(
@@ -68,7 +71,10 @@ export async function getResumeDashboardDataAction(
   const { databases } = await createAdminClient();
 
   // Determine visibility scope
-  const queries = [];
+  const queries = [Query.select([
+    '$id', 'stage', 'assignedToId', 'assignedToName', 'candidateName', 'createdAt',
+    'marketingMovedAt', 'movedToMarketing', 'complianceStatus', 'complianceApprovedAt',
+  ])];
   
   if (actor.role === 'admin' || actor.role === 'monitor' || actor.role === 'operations' || actor.role === 'compliance') {
     // Admins and compliance see all
@@ -86,6 +92,7 @@ export async function getResumeDashboardDataAction(
     databases,
     databaseId: DATABASE_ID,
     collectionId: COLLECTIONS.RESUME_PROFILES,
+    pageLimit: 1000,
     queries
   });
 
@@ -99,14 +106,14 @@ export async function getResumeDashboardDataAction(
   };
 
   const dashboardData: ResumeDashboardData = {
-    topMetrics: { totalActive: 0, inFormatting: 0, inMarketing: 0, placed: 0 },
+    topMetrics: { totalActive: 0, inTenureMaking: 0, inMarketing: 0, placed: 0 },
     stageDistribution: [],
     kpiRows: [],
-    complianceOverview: { pending: 0, approved: 0 },
+    complianceOverview: { pending: 0, approved: 0, rejected: 0, unknown: 0 },
     recentActivities: [],
   };
 
-  const stageCounts: Record<string, number> = {};
+  const stageCounts = new Map<string, number>(RESUME_PROFILE_STAGES.map(stage => [stage, 0]));
   const agentMap = new Map<string, {
     agentId: string;
     agentName: string;
@@ -120,24 +127,28 @@ export async function getResumeDashboardDataAction(
   const allActivities: ResumeDashboardData['recentActivities'] = [];
 
   for (const doc of allProfiles) {
-    const stage = doc.stage || 'Unknown';
+    const rawStage = resumeStageName(doc.stage) || 'Unknown';
+    const stage = doc.movedToMarketing && rawStage !== 'Placed' && rawStage !== 'Closed'
+      ? 'Marketing' : rawStage;
     const assignedId = doc.assignedToId || 'unassigned';
-    const assignedName = doc.assignedToName || 'Unassigned';
+    const assignedName = doc.assignedToId ? doc.assignedToName || 'Name unavailable' : 'Unassigned';
     const candidateName = doc.candidateName || 'Unknown Candidate';
     const createdAt = doc.createdAt;
     const marketingMovedAt = doc.marketingMovedAt;
     const complianceStatus = doc.complianceStatus;
     const complianceApprovedAt = doc.complianceApprovedAt;
     
-    stageCounts[stage as string] = (stageCounts[stage as string] || 0) + 1;
+    stageCounts.set(stage, (stageCounts.get(stage) ?? 0) + 1);
 
     if (stage !== 'Placed' && stage !== 'Closed') dashboardData.topMetrics.totalActive++;
-    if (stage === '2. Formatting') dashboardData.topMetrics.inFormatting++;
-    if (stage === '4. Marketing' || stage === 'Marketing') dashboardData.topMetrics.inMarketing++;
+    if (stage === 'Tenure making') dashboardData.topMetrics.inTenureMaking++;
+    if (stage === 'Marketing') dashboardData.topMetrics.inMarketing++;
     if (stage === 'Placed') dashboardData.topMetrics.placed++;
 
     if (complianceStatus === 'pending') dashboardData.complianceOverview.pending++;
-    if (complianceStatus === 'approved') dashboardData.complianceOverview.approved++;
+    else if (complianceStatus === 'approved') dashboardData.complianceOverview.approved++;
+    else if (complianceStatus === 'rejected') dashboardData.complianceOverview.rejected++;
+    else dashboardData.complianceOverview.unknown++;
 
     if (!agentMap.has(assignedId)) {
       agentMap.set(assignedId, {
@@ -198,16 +209,15 @@ export async function getResumeDashboardDataAction(
     }
   }
 
-  for (const [stage, count] of Object.entries(stageCounts)) {
-    if (stage === 'Marketing' && count === 0) continue;
+  for (const [stage, count] of stageCounts) {
     dashboardData.stageDistribution.push({
       name: stage,
       value: count,
-      fill: STAGE_COLORS[stage] || 'hsl(var(--chart-6))'
+      fill: STAGE_COLORS[stage] || '#94a3b8'
     });
   }
 
-  dashboardData.kpiRows = Array.from(agentMap.values()).map(stats => {
+  dashboardData.kpiRows = Array.from(agentMap.values()).filter(stats => stats.agentId !== 'unassigned').map(stats => {
     const avgMs = stats.profilesMovedToMarketing > 0 ? (stats._totalTimeToMarketing / stats.profilesMovedToMarketing) : 0;
     const avgDays = avgMs / (1000 * 60 * 60 * 24);
     
@@ -222,10 +232,10 @@ export async function getResumeDashboardDataAction(
     };
   }).sort((a, b) => b.profilesMovedToMarketing - a.profilesMovedToMarketing || b.profilesAssigned - a.profilesAssigned);
   
-  // Sort activities by most recent and take top 10
+  // Sort activities by most recent and take top five
   dashboardData.recentActivities = allActivities
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
-    .slice(0, 10);
+    .slice(0, 5);
 
   return dashboardData;
 }

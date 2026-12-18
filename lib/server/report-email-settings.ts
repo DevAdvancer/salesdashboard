@@ -2,6 +2,7 @@ import { COLLECTIONS, DATABASE_ID } from '@/lib/constants/appwrite';
 import { createAdminClient } from '@/lib/server/appwrite';
 
 export const REPORT_EMAIL_SETTINGS_ID = 'scheduled_reports';
+export const RESUME_REPORT_EMAIL_SETTINGS_ID = 'resume_scheduled_reports';
 export const REPORT_EMAIL_MANAGER = 'abhirupvizva@gmail.com';
 
 export function parseReportEmails(value: string): string[] {
@@ -13,10 +14,10 @@ export function parseReportEmails(value: string): string[] {
   return [...new Set(entries)];
 }
 
-export async function getReportEmails(databases?: Awaited<ReturnType<typeof createAdminClient>>['databases']): Promise<string[]> {
+export async function getReportEmails(databases?: Awaited<ReturnType<typeof createAdminClient>>['databases'], settingsId = REPORT_EMAIL_SETTINGS_ID): Promise<string[]> {
   const db = databases ?? (await createAdminClient()).databases;
   try {
-    const doc = await db.getDocument(DATABASE_ID, COLLECTIONS.REPORT_EMAIL_SETTINGS, REPORT_EMAIL_SETTINGS_ID);
+    const doc = await db.getDocument(DATABASE_ID, COLLECTIONS.REPORT_EMAIL_SETTINGS, settingsId);
     return parseReportEmails(String(doc.emails ?? ''));
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 404) {

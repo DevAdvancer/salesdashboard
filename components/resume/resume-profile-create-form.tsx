@@ -1,5 +1,6 @@
 'use client';
 
+import { stageSlaLabel } from '@/lib/constants/resume-sla';
 import { Input } from '@/components/ui/input';
 
 import { CrmSelect } from '@/components/ui/crm-select';
@@ -25,7 +26,6 @@ import { useToast } from '@/components/ui/use-toast';
 import {
   RESUME_PROFILE_STAGES,
   type CallRequest,
-  type ResumeProfileStage,
 } from '@/lib/types';
 import {
   createResumeProfileAction,
@@ -94,7 +94,7 @@ export function ResumeProfileCreateForm({
   const [missingDocs, setMissingDocs] = useState('');
   const [timelineEntries, setTimelineEntries] = useState<TimelineEntry[]>([]);
   const [remarks, setRemarks] = useState('');
-  const [stage, setStage] = useState<ResumeProfileStage>('Draft & Approval');
+  const stage = RESUME_PROFILE_STAGES[0];
   
   const [assignedToId, setAssignedToId] = useState(() => {
     const initialCallId = searchParams.get('callRequestId');
@@ -131,7 +131,7 @@ export function ResumeProfileCreateForm({
   // the crm_appwrite_jwt cookie is written (right after login). Re-fetch once
   // the session is ready. See the serverSessionReady JWT-race pattern.
   useEffect(() => {
-    if (!user || !serverSessionReady) return;
+    if (!user || !serverSessionReady || initialAssignableUsers.length || initialCallRequests.length) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -146,7 +146,7 @@ export function ResumeProfileCreateForm({
     return () => {
       cancelled = true;
     };
-  }, [user, serverSessionReady]);
+  }, [user, serverSessionReady, initialAssignableUsers.length, initialCallRequests.length]);
 
   const handleSelectCall = (id: string) => {
     setSelectedCallId(id);
@@ -161,6 +161,7 @@ export function ResumeProfileCreateForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     if (!candidateName.trim()) {
       setError('Candidate Name is required.');
       return;
@@ -212,7 +213,6 @@ export function ResumeProfileCreateForm({
         description: "Resume profile created successfully.",
       });
       router.push(`/resume/${created.$id}`);
-      router.refresh();
     } catch (err: any) {
       setError(err?.message || 'Failed to create resume profile');
       toast({
@@ -601,7 +601,10 @@ export function ResumeProfileCreateForm({
             </div>
 
             <div>
-              <label className={LABEL_CLASS}>Initial Stage</label>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className={LABEL_CLASS}>Initial Stage</label>
+                <span className="text-xs text-muted-foreground">SLA · {stageSlaLabel(stage)}</span>
+              </div>
               <CrmSelect
                 value={stage}
                 disabled

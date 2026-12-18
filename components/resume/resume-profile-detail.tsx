@@ -1,13 +1,14 @@
 'use client';
 
+import { MARKETING_READY_STAGE, stageSlaLabel } from '@/lib/constants/resume-sla';
 import { Input } from '@/components/ui/input';
 
 import { CrmSelect } from '@/components/ui/crm-select';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
+  Loader2,
   ArrowLeft,
   CheckCircle2,
   Clock,
@@ -34,10 +35,10 @@ import { useToast } from '@/components/ui/use-toast';
 import {
   RESUME_PROFILE_STAGES,
   type ResumeProfile,
-  type ResumeProfileStage,
 } from '@/lib/types';
 import {
   updateResumeProfileAction,
+  submitResumeForApprovalAction,
   moveResumeProfileToMarketingAction,
   updateComplianceStatusAction,
   updateComplianceNotesAction,
@@ -72,7 +73,6 @@ export function ResumeProfileDetail({
   assignableUsers,
   mode = 'default',
 }: ResumeProfileDetailProps) {
-  const router = useRouter();
   const { toast } = useToast();
   const { user } = useAuth();
   const [profile, setProfile] = useState(initialProfile);
@@ -86,19 +86,15 @@ export function ResumeProfileDetail({
 
   const [candidateName, setCandidateName] = useState(profile.candidateName || '');
   
-  let parsedData: any = {};
-  try {
-    if (profile.data) {
-      parsedData = JSON.parse(profile.data);
-    }
-  } catch {
-    // Ignore invalid JSON
-  }
+  const parsedData = useMemo(() => {
+    try { return JSON.parse(profile.data || '{}') ?? {}; }
+    catch { return {}; }
+  }, [profile.data]);
 
   const [technology, setTechnology] = useState(parsedData.technology || profile.technology || '');
   const [usaArrival, setUsaArrival] = useState(parsedData.usaArrival || profile.usaArrival || '');
 
-  const parsedEducation = parseEducation(parsedData.educationHistory);
+  const parsedEducation = useMemo(() => parseEducation(parsedData.educationHistory), [parsedData.educationHistory]);
   const [educationHistory, setEducationHistory] = useState<EducationEntry[]>(parsedEducation.entries);
   const [educationLegacyText] = useState(() => {
     const parts = [];
@@ -109,27 +105,27 @@ export function ResumeProfileDetail({
   });
 
   const [cpt, setCpt] = useState(parsedData.cpt || profile.cpt || 'NO');
-  const parsedCpt = parseExperience(parsedData.cptEmployers || profile.cptDetails);
+  const parsedCpt = useMemo(() => parseExperience(parsedData.cptEmployers || profile.cptDetails), [parsedData.cptEmployers, profile.cptDetails]);
   const [cptEmployers, setCptEmployers] = useState<EmployerEntry[]>(parsedCpt.entries);
   const [cptLegacyText] = useState(parsedCpt.legacyText);
 
   const [opt, setOpt] = useState(parsedData.opt || profile.opt || 'NO');
-  const parsedOpt = parseExperience(parsedData.optEmployers || profile.optDetails);
+  const parsedOpt = useMemo(() => parseExperience(parsedData.optEmployers || profile.optDetails), [parsedData.optEmployers, profile.optDetails]);
   const [optEmployers, setOptEmployers] = useState<EmployerEntry[]>(parsedOpt.entries);
   const [optLegacyText] = useState(parsedOpt.legacyText);
 
   const [stemOpt, setStemOpt] = useState(parsedData.stemOpt || profile.stemOpt || 'NO');
-  const parsedStemOpt = parseExperience(parsedData.stemOptEmployers || profile.stemOptDetails);
+  const parsedStemOpt = useMemo(() => parseExperience(parsedData.stemOptEmployers || profile.stemOptDetails), [parsedData.stemOptEmployers, profile.stemOptDetails]);
   const [stemOptEmployers, setStemOptEmployers] = useState<EmployerEntry[]>(parsedStemOpt.entries);
   const [stemOptLegacyText] = useState(parsedStemOpt.legacyText);
 
-  const parsedExperience = parseExperience(parsedData.experience || profile.experience);
+  const parsedExperience = useMemo(() => parseExperience(parsedData.experience || profile.experience), [parsedData.experience, profile.experience]);
   const [experience, setExperience] = useState<EmployerEntry[]>(parsedExperience.entries);
   const [experienceLegacyText] = useState(parsedExperience.legacyText);
   
   const [missingDocs, setMissingDocs] = useState(parsedData.missingDocs || profile.missingDocs || '');
   
-  const parsedTimeline = parseTimeline(parsedData.timelineEntries || profile.resumeTimeline);
+  const parsedTimeline = useMemo(() => parseTimeline(parsedData.timelineEntries || profile.resumeTimeline), [parsedData.timelineEntries, profile.resumeTimeline]);
   const [timelineEntries, setTimelineEntries] = useState<TimelineEntry[]>(parsedTimeline.entries);
   const [timelineLegacyText] = useState(parsedTimeline.legacyText);
   const [visaStatus, setVisaStatus] = useState(parsedData.visaStatus || 'F1');
@@ -141,14 +137,12 @@ export function ResumeProfileDetail({
   const [greenCardEndDate, setGreenCardEndDate] = useState(parsedData.greenCardEndDate || '');
   const [usCitizenYear, setUsCitizenYear] = useState(parsedData.usCitizenYear || '');
 
-  const parsedH1b = parseExperience(parsedData.h1bEmployers);
+  const parsedH1b = useMemo(() => parseExperience(parsedData.h1bEmployers), [parsedData.h1bEmployers]);
   const [h1bEmployers, setH1bEmployers] = useState<EmployerEntry[]>(parsedH1b.entries);
   const [h1bLegacyText] = useState(parsedH1b.legacyText);
 
   const [remarks, setRemarks] = useState(parsedData.remarks || profile.remarks || '');
-  const [stage, setStage] = useState<ResumeProfileStage>(
-    (profile.stage as ResumeProfileStage) || '1. Draft'
-  );
+  const [stage, setStage] = useState<string>(profile.stage || RESUME_PROFILE_STAGES[0]);
   const [assignedToId, setAssignedToId] = useState(profile.assignedToId || '');
 
   const [saving, setSaving] = useState(false);
@@ -159,7 +153,7 @@ export function ResumeProfileDetail({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  const movedToMarketing = profile.movedToMarketing === true;
+  const movedToMarketing = profile.movedToMarketing === true || profile.stage === 'Marketing';
 
   const handleCancelEdit = () => {
     let parsedData: any = {};
@@ -196,7 +190,7 @@ export function ResumeProfileDetail({
     
     setRemarks(parsedData.remarks || profile.remarks || '');
     
-    setStage(profile.stage as ResumeProfileStage);
+    setStage(profile.stage);
     setAssignedToId(profile.assignedToId || '');
     
     setIsEditing(false);
@@ -205,6 +199,7 @@ export function ResumeProfileDetail({
   };
 
   const handleMoveToMarketing = async () => {
+    if (movingToMarketing || saving || isEditing || !canMarket) return;
     setShowMarketingDialog(false);
     setMovingToMarketing(true);
     setErrorMsg(null);
@@ -212,14 +207,13 @@ export function ResumeProfileDetail({
     try {
       const updated = await moveResumeProfileToMarketingAction(profile.$id);
       setProfile(updated);
-      setStage(updated.stage as ResumeProfileStage);
+      setStage(updated.stage);
       toast({
         title: "Success",
         description: "Profile moved to Marketing.",
       });
       setSuccessMsg('Profile moved to Marketing.');
       setTimeout(() => setSuccessMsg(null), 3500);
-      router.refresh();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to move profile to marketing');
       toast({
@@ -232,13 +226,9 @@ export function ResumeProfileDetail({
     }
   };
 
-  const handleSave = async (eOrStage?: React.FormEvent | ResumeProfileStage) => {
-    if (eOrStage && typeof eOrStage === 'object' && 'preventDefault' in eOrStage) {
-      eOrStage.preventDefault();
-    }
-    const customStage = typeof eOrStage === 'string' ? eOrStage : undefined;
-    const finalStage = customStage || stage;
-
+  const handleSave = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    if (!isEditing || saving || movingToMarketing || mode === 'compliance') return;
     setSaving(true);
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -248,7 +238,7 @@ export function ResumeProfileDetail({
       const updates: UpdateResumeProfileInput = {
         $id: profile.$id,
         candidateName: candidateName.trim(),
-        stage: customStage || stage,
+        ...(stage !== profile.stage ? { stage } : {}),
         assignedToId: canAssign ? (assignedToId || null) : profile.assignedToId,
         assignedToName: canAssign ? (selectedUser?.name || null) : profile.assignedToName,
         data: {
@@ -279,7 +269,7 @@ export function ResumeProfileDetail({
 
       const updated = await updateResumeProfileAction(updates);
       setProfile(updated);
-      setStage(updated.stage as ResumeProfileStage);
+      setStage(updated.stage);
       setIsEditing(false);
       setSuccessMsg('Profile saved successfully.');
       toast({
@@ -287,7 +277,6 @@ export function ResumeProfileDetail({
         description: "Profile saved successfully.",
       });
       setTimeout(() => setSuccessMsg(null), 3500);
-      router.refresh();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to update profile');
       toast({
@@ -300,11 +289,6 @@ export function ResumeProfileDetail({
     }
   };
 
-  const handleQuickStageMove = async (nextStage: ResumeProfileStage) => {
-    setStage(nextStage);
-    await handleSave(nextStage);
-  };
-
   const hasCpt = cpt === 'YES';
   const hasOpt = opt === 'YES';
   const hasStem = stemOpt === 'YES';
@@ -312,15 +296,37 @@ export function ResumeProfileDetail({
   const isComplianceMode = mode === 'compliance';
   const [savingNotes, setSavingNotes] = useState(false);
 
+  const [decision, setDecision] = useState<'approved' | 'rejected' | null>(null);
+  const reviewing = decision !== null || savingNotes;
+  const [submitting, setSubmitting] = useState(false);
+  const awaitingApproval = profile.complianceStatus === 'pending';
+  const approved = profile.complianceStatus === 'approved';
+
+  const sendForApproval = async () => {
+    setSubmitting(true);
+    try {
+      const updated = await submitResumeForApprovalAction(profile.$id);
+      setProfile(updated);
+      setStage(updated.stage);
+    } catch (error) {
+      toast({ title: 'Could not send for approval', description: error instanceof Error ? error.message : undefined, variant: 'destructive' });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  const canMarket = profile.complianceStatus === 'approved' && profile.stage === MARKETING_READY_STAGE;
+
   const handleSaveNotes = async () => {
+    if (reviewing) return;
     setSavingNotes(true);
     try {
-      await updateComplianceNotesAction(profile.$id, remarks);
+      const updated = await updateComplianceNotesAction(profile.$id, remarks);
+      setProfile(updated);
+      setStage(updated.stage);
       toast({
         title: "Success",
         description: "Notes saved.",
       });
-      router.refresh();
     } catch (err: any) {
       toast({
         variant: "destructive",
@@ -332,21 +338,25 @@ export function ResumeProfileDetail({
     }
   };
 
-  const handleRejectProfile = async () => {
+  const review = async (status: 'approved' | 'rejected') => {
+    if (reviewing || profile.complianceStatus !== 'pending') return;
     setShowRejectDialog(false);
+    setDecision(status);
+    setErrorMsg(null);
+    setSuccessMsg(null);
     try {
-      await updateComplianceStatusAction(profile.$id, 'rejected');
-      toast({
-        title: "Success",
-        description: "Profile rejected.",
-      });
-      router.refresh();
-    } catch (err: any) {
-      toast({
-        variant: "destructive",
-        title: "Error",
-        description: err?.message || 'Failed to reject profile',
-      });
+      const updated = await updateComplianceStatusAction(profile.$id, status);
+      setProfile(updated);
+      setStage(updated.stage);
+      const message = status === 'approved' ? 'Profile approved.' : 'Profile rejected.';
+      setSuccessMsg(message);
+      toast({ title: message });
+    } catch {
+      const message = 'Could not save the compliance decision. Please try again.';
+      setErrorMsg(message);
+      toast({ title: message, variant: 'destructive' });
+    } finally {
+      setDecision(null);
     }
   };
 
@@ -363,7 +373,7 @@ export function ResumeProfileDetail({
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowRejectDialog(false)}>Cancel</Button>
-            <Button variant="destructive" onClick={handleRejectProfile}>Reject</Button>
+            <Button variant="destructive" disabled={reviewing} onClick={() => review('rejected')}>Reject</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -383,7 +393,7 @@ export function ResumeProfileDetail({
         </DialogContent>
       </Dialog>
 
-      {isComplianceMode && profile.complianceStatus === 'pending' && (
+      {isComplianceMode && !movedToMarketing && awaitingApproval && (
         <div className="rounded-md border border-amber-200 bg-amber-50 dark:border-amber-900/50 dark:bg-amber-950/20 p-4 mb-6 shadow-sm">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div>
@@ -395,26 +405,23 @@ export function ResumeProfileDetail({
                 This profile requires verification before the team can begin processing it.
               </p>
             </div>
-            <div className="flex gap-2 items-center shrink-0">
+            <div className="flex flex-wrap gap-2 items-center shrink-0" aria-live="polite">
               <Button
                 variant="outline"
                 size="sm"
                 className="text-red-600 border-red-200 hover:bg-red-50"
-                onClick={() => setShowRejectDialog(true)}
+                disabled={reviewing} onClick={() => setShowRejectDialog(true)}
               >
-                Reject Profile
+                {decision === 'rejected' ? <><Loader2 className="mr-2 size-4 animate-spin" />Rejecting…</> : 'Reject Profile'}
               </Button>
               <Button
                 size="sm"
                 className="bg-amber-600 hover:bg-amber-700 text-white"
-                onClick={async () => {
-                  try {
-                    await updateComplianceStatusAction(profile.$id, 'approved');
-                    router.refresh();
-                  } catch (e: any) { toast({ title: 'Approval failed', description: e.message || 'Please try again.', variant: 'destructive' }); }
-                }}
+                disabled={reviewing}
+                aria-busy={decision === 'approved'}
+                onClick={() => review('approved')}
               >
-                Approve Profile
+                {decision === 'approved' ? <><Loader2 className="mr-2 size-4 animate-spin" />Approving…</> : 'Approve Profile'}
               </Button>
             </div>
           </div>
@@ -456,29 +463,10 @@ export function ResumeProfileDetail({
             </span>
           )}
           
-          {!isComplianceMode && (
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-muted-foreground">Stage:</span>
-              <CrmSelect
-                value={stage}
-                disabled={!isEditing || profile.complianceStatus !== 'approved'}
-                onChange={(e) => setStage(e.target.value as ResumeProfileStage)}
-                title={profile.complianceStatus !== 'approved' ? 'Profile must be approved by Compliance to change stage' : undefined}
-                className="rounded-2xl border border-transparent bg-[var(--input)] pl-3 pr-8 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
-              >
-                {(() => {
-                  const currentIndex = RESUME_PROFILE_STAGES.indexOf(profile.stage as ResumeProfileStage);
-                  return RESUME_PROFILE_STAGES.map((st, i) => {
-                    if (i !== currentIndex && i !== currentIndex + 1) return null;
-                    return (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    );
-                  }).filter(Boolean);
-                })()}
-              </CrmSelect>
-            </div>
+          {profile.complianceStatus === 'approved' && (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              <ShieldCheck className="size-4" /> Compliance Approved
+            </span>
           )}
 
           {!isComplianceMode && (
@@ -500,11 +488,11 @@ export function ResumeProfileDetail({
             </div>
           )}
 
-          {!isComplianceMode && (
+          {!isComplianceMode && !movedToMarketing && !awaitingApproval && (
             <>
               {!isEditing ? (
                 <Button
-                  onClick={(e) => { e.preventDefault(); setIsEditing(true); }}
+                  disabled={movingToMarketing || submitting} onClick={(e) => { e.preventDefault(); setIsEditing(true); }}
                   className="gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm"
                 >
                   Edit
@@ -539,12 +527,16 @@ export function ResumeProfileDetail({
                   <TrendingUp className="h-4 w-4" />
                   In Marketing
                 </span>
+              ) : !approved ? (
+                <Button onClick={sendForApproval} disabled={awaitingApproval || submitting || isEditing || saving}>
+                  {submitting ? 'Sending…' : awaitingApproval ? 'Awaiting Approval' : 'Send for Approval'}
+                </Button>
               ) : (
                 <Button
                   onClick={() => setShowMarketingDialog(true)}
-                  disabled={movingToMarketing || saving}
+                  disabled={!canMarket || movingToMarketing || saving || isEditing}
                   variant="outline"
-                  title="Move this profile to the Marketing page"
+                  title={canMarket ? 'Move this profile to Marketing' : 'Requires Compliance approval and the saved Modification/Approval stage'}
                   className="gap-1.5 border-emerald-300 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/40 shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   <TrendingUp className="h-4 w-4" />
@@ -556,15 +548,42 @@ export function ResumeProfileDetail({
         </div>
       </div>
 
+      <fieldset className="min-w-0 space-y-3 rounded-2xl border bg-card p-4"
+        disabled={isComplianceMode || !isEditing || saving || movedToMarketing || profile.complianceStatus !== 'approved'}>
+        <legend className="px-1 text-sm font-semibold">Profile stage</legend>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+          {RESUME_PROFILE_STAGES.map((value) => (
+            <label key={value} className="flex items-start gap-3 rounded-xl border p-3 has-checked:border-primary has-checked:bg-muted has-enabled:cursor-pointer">
+              <input type="radio" className="mt-1 accent-current" name="profile-stage" value={value}
+                checked={stage === value} onChange={() => setStage(value)} />
+              <span className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">
+                {value}
+                <span className="mt-1 block text-xs font-normal text-muted-foreground">
+                  SLA · {stageSlaLabel(value)}
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
+        <p className="text-xs text-muted-foreground">
+          {!RESUME_PROFILE_STAGES.some(value => value === profile.stage) && <>Current stage: {profile.stage}. </>}
+          {movedToMarketing ? 'This profile is in Marketing.' : profile.complianceStatus !== 'approved'
+            ? awaitingApproval ? 'Compliance is reviewing this profile.' : 'Send this profile for approval before changing stages.'
+            : isComplianceMode ? 'Compliance approval stays in place when the stage changes.'
+            : isEditing ? 'Select a stage and save your changes. Compliance approval stays in place.'
+            : 'Choose Edit to change stages. Marketing is available after saving Modification/Approval.'}
+        </p>
+      </fieldset>
+
       {successMsg && (
-        <div className="flex items-center gap-2 rounded-md bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+        <div role="status" className="flex items-center gap-2 rounded-md bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
           <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
           <span>{successMsg}</span>
         </div>
       )}
 
       {errorMsg && (
-        <div className="flex items-center gap-2 rounded-md bg-destructive/15 p-3 text-sm text-destructive border border-destructive/20">
+        <div role="alert" className="flex items-center gap-2 rounded-md bg-destructive/15 p-3 text-sm text-destructive border border-destructive/20">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{errorMsg}</span>
         </div>
@@ -574,7 +593,7 @@ export function ResumeProfileDetail({
       <form onSubmit={handleSave} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left 2 columns: Education, Work Authorization, Experience */}
         <div className="lg:col-span-2 space-y-6">
-          <fieldset disabled={!isEditing} className="space-y-6">
+          <fieldset disabled={!isEditing || saving} className="space-y-6">
             {/* Section 1: Basic Information & Education */}
             <Card className="p-5 border border-border shadow-sm space-y-4">
               <div className="flex items-center gap-2 border-b pb-2 text-sm font-semibold text-foreground">
@@ -896,7 +915,7 @@ export function ResumeProfileDetail({
         <div className="space-y-6">
           {/* Timeline & SLA info */}
           <Card className="p-5 border border-border shadow-sm space-y-4">
-            <fieldset disabled={!isEditing} className="space-y-4 contents">
+            <fieldset disabled={!isEditing || saving} className="space-y-4 contents">
               <div className="flex items-center gap-2 border-b pb-2 text-sm font-semibold text-foreground">
                 <Clock className="h-4 w-4 text-primary" />
                 Stage SLA & Timeline Notes
@@ -904,16 +923,13 @@ export function ResumeProfileDetail({
 
               <div className="rounded-md bg-muted/40 p-3 text-xs space-y-1.5">
                 <div className="font-semibold text-foreground flex items-center justify-between">
-                  <span>Current Stage SLA:</span>
+                  <span>{stage === profile.stage ? 'Current stage SLA' : 'Selected stage SLA'}</span>
                   <span className="text-primary font-bold">
-                    {stage === 'Draft & Approval' && '2 Hours'}
-                    {stage === 'Sent' && '3 Hours'}
-                    {stage === 'Modification /Approval (candidate/client)' && '2 Hours'}
-                    {stage === 'Doc Missing (Not calculated in the timeline)' && 'Paused (Excluded)'}
+                    {stageSlaLabel(stage)}
                   </span>
                 </div>
                 <p className="text-[11px] text-muted-foreground leading-relaxed">
-                  If the candidate remains in this stage longer than the SLA threshold without moving to the next stage, an alert notification is automatically sent to the assigned agent and Resume Team Leads.
+                  {stage === 'Doc Missing' ? 'Timing is paused until a new stage is saved.' : 'The SLA starts when the stage is saved. Editing other profile details keeps the same start time.'}
                 </p>
                 {profile.stageUpdatedAt && (
                   <p className="text-sm text-muted-foreground mt-2">
@@ -940,19 +956,19 @@ export function ResumeProfileDetail({
                 General Remarks / Internal Notes
               </label>
               <textarea
-                disabled={!isEditing && !isComplianceMode}
+                disabled={movedToMarketing || reviewing || saving || (isComplianceMode ? !awaitingApproval : !isEditing)}
                 rows={4}
                 value={remarks}
                 onChange={(e) => setRemarks(e.target.value)}
                 placeholder={isComplianceMode ? "Add compliance notes or remarks..." : "Any additional remarks regarding resume marketing readiness..."}
                 className="w-full rounded-md border border-input bg-background p-3 text-xs focus:outline-none focus:ring-2 focus:ring-primary disabled:opacity-50 disabled:cursor-not-allowed"
               />
-              {isComplianceMode && (
+              {isComplianceMode && !movedToMarketing && awaitingApproval && (
                 <div className="mt-2 flex justify-end">
                   <Button
                     type="button"
                     onClick={handleSaveNotes}
-                    disabled={savingNotes}
+                    disabled={reviewing}
                     size="sm"
                     className="gap-2"
                   >

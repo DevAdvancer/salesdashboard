@@ -1,9 +1,9 @@
 'use client';
 
+import { resumeStageName, stageSlaLabel } from '@/lib/constants/resume-sla';
 import { CrmSelect } from '@/components/ui/crm-select';
-import { useToast } from '@/components/ui/use-toast';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -22,14 +22,8 @@ import { TableSkeleton } from '@/components/ui/skeleton';
 import { useAuth } from '@/lib/contexts/auth-context';
 import {
   RESUME_PROFILE_STAGES,
-  type CallRequest,
   type ResumeProfile,
 } from '@/lib/types';
-import {
-  updateResumeProfileAction,
-  listResumeProfilesAction,
-  getResumeProfileOptionsAction,
-} from '@/app/actions/resume-profiles';
 import { formatEasternDateTime } from '@/lib/utils/eastern-date';
 import { useRealtimeCollection } from "@/lib/hooks/use-realtime-collection";
 import { COLLECTIONS } from "@/lib/appwrite";
@@ -43,13 +37,15 @@ interface ResumeProfilesClientProps {
 }
 
 const STAGE_BADGE: Record<string, string> = {
-  'Draft & Approval': 'bg-secondary text-secondary-foreground border border-border',
+  Approval: 'bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-300',
+  Formatting: 'bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-300',
+  'Tenure making': 'bg-secondary text-secondary-foreground border border-border',
   'Sent': 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 border border-blue-200 dark:border-blue-800',
-  'Modification /Approval (candidate/client)':
+  'Modification/Approval':
     'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300 border border-amber-200 dark:border-amber-800',
   'Marketing':
     'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800',
-  'Doc Missing (Not calculated in the timeline)':
+  'Doc Missing':
     'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300 border border-red-200 dark:border-red-800',
 };
 
@@ -61,15 +57,7 @@ export function ResumeProfilesClient({
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useAuth();
-  const { toast } = useToast();
-  
-  const [profiles, setProfiles] = useState<(ResumeProfile & { $id: string })[]>(initialData.documents);
-  const [busyId, setBusyId] = useState<string | null>(null);
-
-  // Sync state when props change from server component
-  useEffect(() => {
-    setProfiles(initialData.documents);
-  }, [initialData.documents]);
+  const profiles = initialData.documents;
 
   useRealtimeCollection(COLLECTIONS.RESUME_PROFILES, () => {
     router.refresh();
@@ -90,7 +78,7 @@ export function ResumeProfilesClient({
   };
 
   const [searchQuery, setSearchQuery] = useState(searchParams.get('search') || '');
-  const stageFilter = searchParams.get('stage') || 'all';
+  const stageFilter = resumeStageName(searchParams.get('stage') || 'all');
   const assignedFilter = searchParams.get('assignedToId') || 'all';
 
   const isLeadership =
@@ -98,30 +86,8 @@ export function ResumeProfilesClient({
     user?.role === 'developer' ||
     user?.role === 'monitor' ||
     user?.role === 'operations';
-  const canExplicitlyCreate = user?.role === 'team_lead' || isLeadership;
+  const canExplicitlyCreate = user?.role === 'team_lead' || user?.role === 'senior_tl' || isLeadership;
 
-  const handleQuickStageChange = async (profileId: string, newStage: string) => {
-    setBusyId(profileId);
-    try {
-      const updated = await updateResumeProfileAction({
-        $id: profileId,
-        stage: newStage,
-      });
-      setProfiles((prev) =>
-        prev.map((p) => (p.$id === profileId ? { ...p, ...updated } : p))
-      );
-    } catch (err: any) {
-      toast({ title: 'Failed to update stage', description: err?.message || 'Please try again.', variant: 'destructive' });
-    } finally {
-      setBusyId(null);
-    }
-  };
-
-  const formatStageLabel = (stage: string) => {
-    if (stage.startsWith('3.')) return '3. Mod / Approval';
-    if (stage.startsWith('5.')) return '5. Doc Missing';
-    return stage;
-  };
 
   return (
     <div className="space-y-6">
@@ -192,7 +158,7 @@ export function ResumeProfilesClient({
               <option value="all">All Stages</option>
               {RESUME_PROFILE_STAGES.map((st) => (
                 <option key={st} value={st}>
-                  {formatStageLabel(st)}
+                  {st}
                 </option>
               ))}
             </CrmSelect>
@@ -251,7 +217,6 @@ export function ResumeProfilesClient({
                 profiles.map((p) => {
                   const badgeClass =
                     STAGE_BADGE[p.stage] ?? 'bg-secondary text-secondary-foreground border border-border';
-                  const isBusy = busyId === p.$id;
 
                   let parsedData: any = {};
                   try { if (p.data) parsedData = JSON.parse(p.data); } catch {}
@@ -286,12 +251,13 @@ export function ResumeProfilesClient({
                         <span
                           className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold border ${badgeClass}`}
                         >
-                          {formatStageLabel(p.stage)}
+                          {p.stage}
                         </span>
+                        <span className="ml-2 whitespace-nowrap text-xs text-muted-foreground">SLA · {stageSlaLabel(p.stage)}</span>
                       </td>
                       <td className="px-4 py-3">
                         <span className={`text-xs ${complianceColor} capitalize`}>
-                          {p.complianceStatus || 'pending'}
+                          {p.complianceStatus || 'Not submitted'}
                         </span>
                       </td>
                       <td className="px-4 py-3.5 text-muted-foreground">

@@ -9,6 +9,8 @@ function getRoleWeight(role: User['role']) {
   switch (role) {
     case 'admin':
       return -1;
+    case 'senior_tl':
+      return 1;
     case 'team_lead':
       return 2;
     case 'lead_generation':
@@ -97,6 +99,10 @@ export function TreeNode({
     ) {
       if (u.role === 'team_lead') return true;
     }
+    if (user.role === 'senior_tl' && user.department === 'resume') {
+      return u.department === 'resume' && u.teamLeadId === user.$id &&
+        (u.role === 'team_lead' || u.role === 'agent' || u.role === 'lead_generation');
+    }
     // Team Lead sees assigned Agents
     if (user.role === 'team_lead') {
       return (
@@ -129,6 +135,8 @@ export function TreeNode({
           <div
             className={cn(
               'p-2 rounded-full',
+              user.role === 'senior_tl' &&
+                'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
               user.role === 'team_lead' &&
                 'bg-purple-100 text-purple-600 dark:bg-purple-900/20',
               user.role === 'lead_generation' &&
@@ -136,7 +144,7 @@ export function TreeNode({
               user.role === 'agent' &&
                 'bg-green-100 text-green-600 dark:bg-green-600/20',
             )}>
-            {user.role === 'team_lead' && <UserIcon className="h-4 w-4" />}
+            {(user.role === 'senior_tl' || user.role === 'team_lead') && <UserIcon className="h-4 w-4" />}
             {user.role === 'lead_generation' && (
               <UserIcon className="h-4 w-4" />
             )}
@@ -146,7 +154,7 @@ export function TreeNode({
           <div>
             <p className="font-medium text-sm">{user.name}</p>
             <p className="text-xs text-muted-foreground capitalize">
-              {user.role.replace('_', ' ')}
+              {user.role === 'senior_tl' ? 'Senior TL' : user.role.replace('_', ' ')}
             </p>
             <BranchBadges
               branchIds={user.branchIds || []}

@@ -13,14 +13,8 @@ import { reportingPeriodThroughToday } from '@/lib/utils/reporting-period';
 import type { DateRange } from "@/lib/utils/dashboard-kpi";
 import { getResumeDashboardDataAction, type ResumeDashboardData } from "@/app/actions/resume-dashboard";
 import { ResumeTopMetrics } from "@/components/resume-dashboard/resume-top-metrics";
-import dynamic from "next/dynamic";
-import { Skeleton } from "@/components/ui/skeleton";
 import { ResumeKpiTable } from "@/components/resume-dashboard/resume-kpi-table";
-// The charts library is large; load it after the page, like the sales dashboard charts.
-const ResumeCharts = dynamic(
-  () => import("@/components/resume-dashboard/resume-charts").then((m) => m.ResumeCharts),
-  { loading: () => <Skeleton className="h-[380px] w-full rounded-xl" />, ssr: false }
-);
+import { ResumeCharts } from "@/components/resume-dashboard/resume-charts";
 import { ResumeRecentActivity } from "@/components/resume-dashboard/resume-recent-activity";
 
 function ResumeDashboardContent() {
@@ -37,6 +31,8 @@ function ResumeDashboardContent() {
   const dateRange = useMemo(() => customRange || (rangeMode === 'month' ? reportingPeriodThroughToday(reportingPeriod, reportingPeriod.today) : { from: reportingPeriod.today, to: reportingPeriod.today }), [customRange, rangeMode, reportingPeriod.leadsFromIso, reportingPeriod.leadsToIso, reportingPeriod.today]);
   const [dashboardData, setDashboardData] = useState<ResumeDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   const handleDateRangeChange = (newRange: DateRange) => {
     const month = reportingPeriodThroughToday(reportingPeriod, reportingPeriod.today);
@@ -51,11 +47,12 @@ function ResumeDashboardContent() {
   };
 
   useEffect(() => {
-    if (user && canBeOnResumeView && !reportingPeriod.isLoading && dateRange) {
+    if (user?.$id && canBeOnResumeView && !reportingPeriod.isLoading && dateRange) {
       let cancelled = false;
+      setFailed(false);
       setLoading(true);
       
-      getResumeDashboardDataAction(dateRange)
+      Promise.resolve().then(() => cancelled ? null : getResumeDashboardDataAction(dateRange))
         .then(data => {
           if (!cancelled) {
             setDashboardData(data);
@@ -64,14 +61,14 @@ function ResumeDashboardContent() {
         })
         .catch(err => {
           console.error("Failed to load resume dashboard data", err);
-          if (!cancelled) setLoading(false);
+          if (!cancelled) { setFailed(true); setLoading(false); }
         });
 
       return () => {
         cancelled = true;
       };
     }
-  }, [user, canBeOnResumeView, dateRange, reportingPeriod.isLoading]);
+  }, [user?.$id, user?.role, canBeOnResumeView, dateRange, reportingPeriod.isLoading, attempt]);
 
   if (user && !canBeOnResumeView) {
     return (
@@ -95,15 +92,13 @@ function ResumeDashboardContent() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="dashboard-heading flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <h1 className="text-2xl md:text-3xl font-bold">Resume Dashboard</h1>
-          <p className="text-muted-foreground mt-1">
-            Welcome back, {user.name}
-          </p>
+          <p className="text-muted-foreground mt-1">Welcome back, {user.name}</p>
         </div>
         
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start xl:self-auto">
           <NotificationBell />
           <DashboardDateRange
             customMonthStart={reportingPeriod.leadsFromIso}
@@ -114,16 +109,21 @@ function ResumeDashboardContent() {
         </div>
       </div>
 
-      <ResumeTopMetrics metrics={dashboardData?.topMetrics} loading={loading} />
-
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-2">
-        <ResumeCharts stageDistribution={dashboardData?.stageDistribution} loading={loading} />
-        <ResumeRecentActivity activities={dashboardData?.recentActivities} loading={loading} />
-      </div>
-      <div className="mt-6">
-        <ResumeKpiTable kpiRows={dashboardData?.kpiRows} loading={loading} />
-      </div>
-
+      {failed ? (
+        <Card className="flex flex-wrap items-center justify-between gap-4 p-6" role="alert">
+          Could not load the Resume dashboard.
+          <Button onClick={() => setAttempt(value => value + 1)}>Try again</Button>
+        </Card>
+      ) : (
+        <>
+          <ResumeTopMetrics metrics={dashboardData?.topMetrics} loading={loading} />
+          <div className="grid gap-5 xl:grid-cols-5">
+            <ResumeCharts stageDistribution={dashboardData?.stageDistribution} compliance={dashboardData?.complianceOverview} loading={loading} />
+            <ResumeRecentActivity activities={dashboardData?.recentActivities} loading={loading} />
+          </div>
+          <ResumeKpiTable kpiRows={dashboardData?.kpiRows} loading={loading} />
+        </>
+      )}
     </div>
   );
 }
