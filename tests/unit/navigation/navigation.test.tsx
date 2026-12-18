@@ -193,7 +193,7 @@ describe("Navigation Component", () => {
     });
   });
 
-  describe("Logout clears session", () => {
+  describe("Account options", () => {
     beforeEach(() => {
       mockUseAuth.mockReturnValue({
         user: {
@@ -215,9 +215,32 @@ describe("Navigation Component", () => {
       } as any);
     });
 
+    it("opens from the profile and closes after switching dashboards", () => {
+      const setActiveDashboard = jest.fn();
+      mockUseAuth.mockReturnValue({
+        user: { name: "Test Admin", role: "admin" },
+        activeDashboard: "sales", canSwitchDashboard: true, setActiveDashboard,
+      } as any);
+      render(<Navigation isCollapsed />);
+      const profile = screen.getByRole("button", { name: "Account options for Test Admin" });
+      expect(profile).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByText("View as")).toBeNull();
+      fireEvent.click(profile);
+      expect(screen.queryByText("Page Guide")).toBeNull();
+      expect(screen.getByLabelText("View as Sales dashboard")).toHaveAttribute("aria-pressed", "true");
+      fireEvent.click(screen.getByLabelText("View as Resume dashboard"));
+      expect(setActiveDashboard).toHaveBeenCalledWith("resume");
+      expect(mockPush).toHaveBeenCalledWith("/resume-dashboard");
+      expect(profile).toHaveAttribute("aria-expanded", "false");
+    });
+
     it("should call logout and redirect to login when logout button is clicked", async () => {
       mockLogout.mockResolvedValue(undefined);
       render(<Navigation />);
+      expect(screen.queryByText("Sign out")).toBeNull();
+      fireEvent.click(screen.getByText("Test User"));
+      expect(screen.queryByText("View as")).toBeNull();
+      expect(screen.queryByText("Page Guide")).toBeNull();
       const logoutButton = screen.getByText("Sign out");
       fireEvent.click(logoutButton);
       await waitFor(() => {

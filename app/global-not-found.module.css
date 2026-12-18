@@ -1,0 +1,177 @@
+.sky {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  overflow: hidden;
+  color: white;
+  background:
+    radial-gradient(ellipse at 50% 100%, #194cac 0%, transparent 54%),
+    radial-gradient(ellipse at 70% 40%, #28185880, transparent 50%),
+    radial-gradient(ellipse at 25% 36%, #10296588, transparent 45%),
+    #030718;
+}
+
+.logo {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: white;
+}
+
+.logo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 4px;
+  object-fit: contain;
+}
+
+.logo img:last-child { opacity: 0; }
+
+/* Match login's 4.5s switch interval and 1.5s crossfade. */
+@media (prefers-reduced-motion: no-preference) {
+  .logo img { animation: logoFade 9s ease-in-out 1.5s infinite; }
+  .logo img:last-child { animation-name: logoReveal; }
+}
+
+@keyframes logoFade {
+  0%, 33.333% { opacity: 1; }
+  50%, 83.333% { opacity: 0; }
+  100% { opacity: 1; }
+}
+
+@keyframes logoReveal {
+  0%, 33.333% { opacity: 0; }
+  50%, 83.333% { opacity: 1; }
+  100% { opacity: 0; }
+}
+
+.stars, .stars::before, .stars::after {
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(1px at 13% 22%, #fff, transparent),
+    radial-gradient(1.5px at 79% 38%, #bbdcff, transparent),
+    radial-gradient(1px at 47% 69%, #fff, transparent),
+    radial-gradient(2px at 28% 84%, #bfceff, transparent);
+  background-size: 257px 223px;
+}
+
+.stars {
+  z-index: -2;
+  mask-image: radial-gradient(ellipse max(30%, 14rem) 26% at 50% 57%, transparent 45%, black);
+}
+
+.stars::before, .stars::after {
+  content: '';
+  background-size: 137px 151px;
+  opacity: .45;
+}
+
+.stars::after {
+  background-size: 379px 431px;
+  filter: drop-shadow(0 0 3px #98d5ff);
+  animation: shimmer 5s ease-in-out infinite alternate;
+}
+
+@keyframes shimmer {
+  to { opacity: 1; }
+}
+
+.horizon {
+  position: absolute;
+  z-index: -1;
+  top: 89%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max(150%, 65rem);
+  height: 80%;
+  border-radius: 50%;
+  background: linear-gradient(#326ad2, #0a1e52 3%, #030718 13%);
+  border-top: 2px solid #c0ecff;
+  box-shadow: 0 -2px 7px #85f1ff, 0 -7px 32px #3989ff, 0 -24px 85px #2456ed99;
+}
+
+.horizon::before {
+  content: '';
+  position: absolute;
+  inset: -6% 32% 94%;
+  background: radial-gradient(ellipse, white, #86ceff88 12%, transparent 68%);
+  filter: blur(4px);
+}
+
+.code {
+  display: flex;
+  align-items: center;
+  gap: .21em;
+  font-size: clamp(6rem, min(29vw, 26svh), 16rem);
+  line-height: 1;
+  font-weight: 700;
+}
+
+.code span {
+  color: transparent;
+  background: linear-gradient(#fff 15%, #cce3ff 48%, #729bff 89%);
+  background-clip: text;
+  filter: drop-shadow(0 6px 24px #3478fd44);
+}
+
+.planet {
+  position: relative;
+  width: .77em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: rotate(-24deg);
+  background:
+    radial-gradient(circle at 62% 73%, #020723 12%, #0c18519e 49%, transparent 68%),
+    linear-gradient(155deg, #d7fbff, #529eff 23%, #4945ca 52%, #100c45 80%);
+  box-shadow: inset .012em .014em .025em #d7faff, inset -.014em -.01em .03em #756fff, 0 0 .26em #475cff88;
+}
+
+/* Two halves place the orbit behind the planet on its far side. */
+.planet::before, .planet::after {
+  content: '';
+  position: absolute;
+  inset: 34% -31%;
+  border: .012em solid #bfeaff;
+  border-radius: 50%;
+  box-shadow: 0 0 .04em #56aaff, inset 0 0 .035em #949aff;
+  clip-path: inset(50% -10% -40%);
+}
+
+.planet::before {
+  clip-path: polygon(-10% -40%, 21% -40%, 19% 51%, 81% 51%, 79% -40%, 110% -40%, 110% 51%, -10% 51%);
+}
+
+.signIn {
+  display: inline-flex;
+  align-items: center;
+  gap: .85rem;
+  margin-top: 2rem;
+  padding: .9rem 1.65rem;
+  border-radius: 999px;
+  background: white;
+  color: #081534;
+  font-size: .94rem;
+  font-weight: 700;
+  box-shadow: 0 6px 30px #4783ff66;
+  transition: background .2s, box-shadow .2s;
+}
+
+.signIn:hover {
+  background: #dcedff;
+  box-shadow: 0 6px 36px #76baff99;
+}
+
+.signIn:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stars::after { animation: none; }
+}

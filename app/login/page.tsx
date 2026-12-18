@@ -8,7 +8,9 @@ import { useAuth } from '@/lib/contexts/auth-context';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Eye, EyeOff } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail } from 'lucide-react';
+import Image from 'next/image';
+import styles from './login.module.css';
 import { handleApiError } from '@/lib/utils/error-handler';
 
 export const dynamic = 'force-static';
@@ -51,162 +53,114 @@ export default function LoginPage() {
   // Don't render the login form while checking session or redirecting
   if (loading || user) return <main className="min-h-screen flex items-center justify-center" role="status">Checking your sign-in…</main>;
 
+  const inputProps = {
+    autoComplete: 'new-password',
+    autoCorrect: 'off',
+    autoCapitalize: 'none',
+    spellCheck: false,
+    'aria-autocomplete': 'none',
+    'data-lpignore': 'true',
+    'data-1p-ignore': 'true',
+    'data-bwignore': 'true',
+    disabled: isLoading,
+  } as const;
+
   return (
-    <div style={{
-      minHeight: '100vh',
-      background: 'var(--background)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      padding: '1.5rem',
-      fontFamily: 'var(--font-sans-stack)',
-    }}>
-      {/* Subtle terracotta glow */}
-      <div aria-hidden style={{
-        position: 'fixed', inset: 0, pointerEvents: 'none', zIndex: 0,
-        background: 'radial-gradient(ellipse 70% 50% at 50% 0%, rgba(201,100,66,0.09) 0%, transparent 65%)',
-      }} />
-
-      <div style={{ position: 'relative', zIndex: 1, width: '100%', maxWidth: '24rem' }}>
-
-        {/* Brand mark */}
-        <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <div style={{
-            position: 'relative',
-            display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-            width: '5.5rem', height: '5.5rem', borderRadius: '50%',
-            background: 'rgba(201,100,66,0.10)',
-            boxShadow: '0 0 0 1px rgba(201,100,66,0.20)',
-            marginBottom: '0.875rem',
-            overflow: 'hidden',
-          }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/silverspace.png?v=1"
-              alt="Silverspace Inc."
-              style={{
-                position: 'absolute', inset: 0,
-                width: '100%', height: '100%', objectFit: 'contain', padding: '0.5rem',
-                opacity: showSilverspace ? 1 : 0,
-                transition: 'opacity 1.5s ease-in-out'
-              }}
-            />
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/vizva.png?v=1"
-              alt="Vizva Inc."
-              style={{
-                position: 'absolute', inset: 0,
-                width: '100%', height: '100%', objectFit: 'contain', padding: '0.5rem',
-                opacity: showSilverspace ? 0 : 1,
-                transition: 'opacity 1.5s ease-in-out'
-              }}
-            />
+    <main className={styles.page}>
+      <div className={styles.layout}>
+        <div className={styles.intro}>
+          <div className={styles.brand}>CRM HUB</div>
+          <div className={styles.message}>
+            <p className={styles.headline}>Sales.<br />Resume.<br /><span>One workspace.</span></p>
+            <p className={styles.description}>
+              Track leads, request calls, and follow up on documents across both teams.
+            </p>
           </div>
-          <h1 style={{
-            fontFamily: "'Playfair Display', Georgia, serif",
-            fontWeight: 500, fontSize: '1.625rem',
-            color: 'var(--foreground)', lineHeight: 1.15, margin: 0,
-          }}>
-            CRM HUB
-          </h1>
-          <p style={{ marginTop: '0.375rem', fontSize: '0.875rem', color: 'var(--muted-foreground)', lineHeight: 1.50 }}>
-            Sign in to your workspace
-          </p>
+          <figure className={styles.flow}>
+            <svg viewBox="0 0 224 56" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="6" y="12" width="46" height="30" rx="5" transform="rotate(-10 29 27)" fill="var(--input)" opacity=".55" />
+              <rect x="10" y="15" width="46" height="31" rx="5" fill="var(--card)" />
+              <g stroke="var(--info)">
+                <circle cx="23" cy="27" r="3.5" />
+                <path d="M16.5 38c0-7 13-7 13 0" />
+              </g>
+              <path d="M35 27h14m-14 6h9" />
+              <path d="M64 30C94 3 130 54 160 27" strokeDasharray="2 5" />
+              <path d="m153 27 8-1-2 8" stroke="var(--info)" />
+              <circle cx="112" cy="29" r="7" fill="var(--info)" stroke="none" opacity=".2" />
+              <circle cx="112" cy="29" r="3" fill="var(--info)" stroke="none" />
+              <rect x="179" y="9" width="32" height="40" rx="4" transform="rotate(9 195 29)" fill="var(--input)" opacity=".55" />
+              <path d="M179 6h18l10 10v28a4 4 0 0 1-4 4h-24a4 4 0 0 1-4-4V10a4 4 0 0 1 4-4Z" fill="var(--card)" />
+              <path d="M197 6v10h10M182 28h17m-17 6h12m-12 6h9" />
+              <path d="M182 20h8" stroke="var(--info)" />
+              <circle cx="206" cy="42" r="9" fill="var(--card)" stroke="var(--info)" />
+              <path d="m202 42 3 3 5-6" stroke="var(--info)" />
+            </svg>
+            <figcaption>Sales <span className="sr-only">to</span> <span>Resume</span></figcaption>
+          </figure>
         </div>
 
-        {/* Card */}
-        <div style={{
-          background: 'var(--card)',
-          border: '1px solid var(--border)',
-          borderRadius: '1rem',
-          padding: '1.75rem',
-          boxShadow: '0 0 0 1px var(--border), 0 8px 32px rgba(0,0,0,0.25)',
-        }}>
-          {error && (
-            <div style={{
-              padding: '0.625rem 0.875rem', marginBottom: '1.125rem',
-              background: 'rgba(181,51,51,0.10)', border: '1px solid rgba(181,51,51,0.25)',
-              borderRadius: '0.5rem', fontSize: '0.8125rem', color: '#e57373', lineHeight: 1.50,
-            }}>
-              {error}
-            </div>
-          )}
+        <section className={styles.panel} aria-labelledby="login-title">
+          <span className={styles.logo}>
+            <Image src="/silverspace.png" alt="Silverspace Inc." width={88} height={88} loading="eager" style={{ opacity: showSilverspace ? 1 : 0 }} />
+            <Image src="/vizva.png" alt="Vizva Inc." width={88} height={88} loading="eager" style={{ opacity: showSilverspace ? 0 : 1 }} />
+          </span>
+          <h1 id="login-title">Welcome back</h1>
+          <p className={styles.subtitle}>Sign in to your CRM HUB workspace</p>
 
           <form onSubmit={handleSubmit(onSubmit)} noValidate autoComplete="off" data-lpignore="true">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1.125rem' }}>
-
-              {/* Email */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
-                <Label htmlFor="email">Email address</Label>
+            {error && <div role="alert" className={styles.alert}>{error}</div>}
+            <div>
+              <Label htmlFor="email">Email address</Label>
+              <div className={styles.field}>
+                <Mail size={18} aria-hidden />
                 <Input
+                  {...inputProps}
                   id="email"
                   type="email"
                   placeholder="you@company.com"
-                  autoComplete="new-password"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  aria-autocomplete="none"
-                  data-lpignore="true"
-                  data-1p-ignore="true"
-                  data-bwignore="true"
+                  aria-invalid={!!errors.email}
+                  aria-describedby={errors.email ? 'email-error' : undefined}
                   {...register('email')}
-                  disabled={isLoading}
                 />
-                {errors.email && <p style={{ fontSize: '0.75rem', color: '#e57373', margin: 0 }}>{errors.email.message}</p>}
               </div>
-
-              {/* Password */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem' }}>
-                <Label htmlFor="password">Password</Label>
-                <div style={{ position: 'relative' }}>
-                  <Input
-                    id="password"
-                    type={showPassword ? 'text' : 'password'}
-                    placeholder="••••••••"
-                    autoComplete="new-password"
-                    autoCorrect="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    aria-autocomplete="none"
-                    data-lpignore="true"
-                    data-1p-ignore="true"
-                    data-bwignore="true"
-                    {...register('password')}
-                    disabled={isLoading}
-                    style={{ paddingRight: '2.75rem' }}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(v => !v)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    style={{
-                      position: 'absolute', right: '0.75rem', top: '50%', transform: 'translateY(-50%)',
-                      background: 'none', border: 'none', padding: '0.25rem',
-                      color: 'var(--muted-foreground)', cursor: 'pointer',
-                      display: 'flex', alignItems: 'center', borderRadius: '0.25rem',
-                      transition: 'color 0.12s ease',
-                    }}
-                  >
-                    {showPassword ? <EyeOff size={15} /> : <Eye size={15} />}
-                  </button>
-                </div>
-                {errors.password && <p style={{ fontSize: '0.75rem', color: '#e57373', margin: 0 }}>{errors.password.message}</p>}
-              </div>
-
-              <Button type="submit" id="login-submit" loading={isLoading} className="w-full h-10 mt-0.5">
-                Sign in
-              </Button>
+              {errors.email && <p id="email-error" className={styles.error}>{errors.email.message}</p>}
             </div>
-          </form>
-        </div>
 
-        <p style={{ textAlign: 'center', marginTop: '1.25rem', fontSize: '0.8125rem', color: 'var(--muted-foreground)' }}>
-          Contact support at{' '}
-          <a href="mailto:abhirup.kumar@vizvainc.com" style={{ color: '#d97757', fontWeight: 500 }}>
-            abhirup.kumar@vizvainc.com
-          </a>
-        </p>
+            <div>
+              <Label htmlFor="password">Password</Label>
+              <div className={styles.field}>
+                <LockKeyhole size={18} aria-hidden />
+                <Input
+                  {...inputProps}
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  placeholder="Enter your password"
+                  aria-invalid={!!errors.password}
+                  aria-describedby={errors.password ? 'password-error' : undefined}
+                  {...register('password')}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(v => !v)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
+              {errors.password && <p id="password-error" className={styles.error}>{errors.password.message}</p>}
+            </div>
+
+            <Button type="submit" id="login-submit" loading={isLoading} className={styles.submit}>
+              Sign in <ArrowRight size={18} aria-hidden />
+            </Button>
+          </form>
+
+          <p className={styles.support}>
+            Need help? <a href="mailto:abhirup.kumar@vizvainc.com">Contact support</a>
+          </p>
+        </section>
       </div>
-    </div>
+    </main>
   );
 }

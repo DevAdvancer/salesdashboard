@@ -52,6 +52,13 @@ it('does not let server actions inherit public-page exceptions or expose mail ro
     expect(bypassCrmGate(path, 'POST', false)).toBe(false);
   }
 });
+it('allows only page reads of the exact retired signup URLs to reach the 404', () => {
+  fc.assert(fc.property(fc.constantFrom('/signup', '/singup'), fc.constantFrom('GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE'), (path, method) => {
+    expect(bypassCrmGate(path, method, false)).toBe(['GET', 'HEAD'].includes(method));
+    expect(bypassCrmGate(path, method, true)).toBe(false);
+    expect(bypassCrmGate(path + '/extra', method, false)).toBe(false);
+  }));
+});
 it('no longer exposes the retired maintenance page or status endpoint without CRM access', () => {
   expect(bypassCrmGate('/maintenance', 'GET', false)).toBe(false);
   expect(bypassCrmGate('/api/maintenance/status', 'GET', false)).toBe(false);

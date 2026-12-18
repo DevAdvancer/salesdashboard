@@ -41,7 +41,8 @@ export function bypassCrmGate(path: string, method: string, serverAction: boolea
   // This handler enforces the gate itself, with a narrow own-profile bootstrap exception.
   if (path.startsWith('/api/appwrite/')) return true;
   if (method === 'GET' || method === 'HEAD') {
-    return ['/login', '/referral', '/api/security/readiness', '/share/client'].includes(path);
+    // Let the standalone 404 handle the retired signup URL and its common typo.
+    return ['/login', '/signup', '/singup', '/referral', '/api/security/readiness', '/share/client'].includes(path);
   }
   return false;
 }

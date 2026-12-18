@@ -1,6 +1,6 @@
 "use client";
 
-import { CrmSelect } from '@/components/ui/crm-select';
+import { Popover } from "radix-ui";
 
 import { useAuth } from "@/lib/contexts/auth-context";
 import { useAccess, ComponentKey } from "@/lib/contexts/access-control-context";
@@ -24,15 +24,6 @@ import {
 } from "lucide-react";
 import { useState, useEffect, type ReactNode } from "react";
 import { NAV_ITEMS, SERVER_RENDERED_NAV_HREFS, appIcons } from "./navigation-config";
-
-import {
-  startDashboardTour,
-  startLeadsTour,
-  startClientsTour,
-  startWorkQueueTour,
-  startGenericTour,
-  startLeadDetailTour,
-} from "@/lib/utils/tour-guide";
 
 function formatRoleLabel(role: string): string {
   if (role === "team_lead") return "Team Lead";
@@ -585,282 +576,65 @@ export function Navigation({
           </div>
         </nav>
 
-        {/* View-as switcher — visible only to leadership roles
-            (admin/developer/monitor/operations) who can preview both
-            dashboards from a single login. Segmented toggle, not a
-            <CrmSelect>, so the active state is obvious at a glance. */}
-        {canSwitchDashboard && (
-          <div
-            style={{
-              padding: "0.75rem",
-              paddingBottom: 0,
-              borderTop: "1px solid var(--border)",
-            }}>
-            <div
-              className={isCollapsed ? "lg:justify-center lg:gap-0" : ""}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-                padding: "0.375rem 0.625rem",
-                marginBottom: "0.375rem",
-              }}
-              title={`Currently viewing: ${activeDashboard === "resume" ? "Resume" : "Sales"} dashboard`}>
-              <Repeat
-                size={14}
-                style={{ color: "var(--muted-foreground)", flexShrink: 0 }}
-                aria-hidden
-              />
-              <span
-                className={isCollapsed ? "lg:sr-only" : ""}
-                style={{
-                  fontSize: "0.6875rem",
-                  fontWeight: 600,
-                  color: "var(--muted-foreground)",
-                  textTransform: "uppercase",
-                  letterSpacing: "0.06em",
-                }}>
-                View as
-              </span>
-            </div>
-
-            <div
-              role="tablist"
-              aria-label="View as dashboard"
-              className={isCollapsed ? "lg:flex lg:flex-col lg:gap-1" : ""}
-              style={{
-                display: "flex",
-                gap: "0.25rem",
-                padding: "0.25rem",
-                borderRadius: "0.5rem",
-                background: "var(--soft-cloud)",
-                border: "1px solid var(--border)",
-                marginBottom: "0.5rem",
-              }}>
-              {(
-                [
-                  { value: "sales", label: "Sales", Icon: Briefcase },
-                  { value: "resume", label: "Resume", Icon: FileText },
-                ] as const
-              ).map(({ value, label, Icon }) => {
-                const selected = activeDashboard === value;
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    aria-label={`View as ${label} dashboard`}
-                    onClick={() => {
-                      if (selected) return;
-                      setActiveDashboard(value);
-                      // Route the user to the matching dashboard so the
-                      // change is immediately visible. ProtectedRoute will
-                      // then decide whether to keep them.
-                      const target = value === "resume" ? "/resume-dashboard" : "/dashboard";
-                      if (pathname !== target) {
-                        router.push(target);
-                      }
-                    }}
-                    style={{
-                      flex: 1,
-                      minWidth: 0,
-                      display: "inline-flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: "0.375rem",
-                      height: "1.875rem",
-                      padding: "0 0.5rem",
-                      border: "none",
-                      borderRadius: "0.375rem",
-                      background: selected ? "var(--canvas)" : "transparent",
-                      boxShadow: selected
-                        ? "0 1px 2px rgba(0,0,0,0.08), 0 0 0 1px var(--border)"
-                        : "none",
-                      color: selected
-                        ? "var(--foreground)"
-                        : "var(--muted-foreground)",
-                      fontSize: "0.8125rem",
-                      fontWeight: selected ? 600 : 500,
-                      cursor: selected ? "default" : "pointer",
-                      transition:
-                        "background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease",
-                      whiteSpace: "nowrap",
-                    }}
-                    onMouseEnter={(e) => {
-                      if (selected) return;
-                      (e.currentTarget as HTMLButtonElement).style.color =
-                        "var(--foreground)";
-                    }}
-                    onMouseLeave={(e) => {
-                      if (selected) return;
-                      (e.currentTarget as HTMLButtonElement).style.color =
-                        "var(--muted-foreground)";
-                    }}>
-                    <Icon size={13} aria-hidden />
-                    <span className={isCollapsed ? "lg:sr-only" : ""}>
-                      {label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* User */}
-        <div
-          style={{ padding: "0.75rem", borderTop: "1px solid var(--border)" }}>
-          <div
-            className={isCollapsed ? "lg:justify-center" : ""}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.625rem",
-              padding: "0.5rem 0.625rem",
-              borderRadius: "1.5rem",
-              background: "var(--soft-cloud)",
-              marginBottom: "0.375rem",
-            }}
-            title={`${user.name} - ${formatRoleLabel(user.role)}`}>
-            {/* Avatar */}
-            <div
-              style={{
-                width: "2rem",
-                height: "2rem",
-                borderRadius: "50%",
-                flexShrink: 0,
-                background: "linear-gradient(135deg, var(--info), var(--accent-purple))",
-                boxShadow: "0 2px 8px rgba(59, 130, 246, 0.4)",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-              }}>
-              <span
-                style={{
-                  fontSize: "0.8125rem",
-                  fontWeight: 600,
-                  color: "var(--canvas)",
-                  fontFamily: "'Inter', 'Helvetica Neue', Arial, sans-serif",
-                }}>
+        <div className="shrink-0 border-t border-border p-3">
+          <Popover.Root>
+            <Popover.Trigger
+              title={`${user.name} - ${formatRoleLabel(user.role)}`}
+              aria-label={`Account options for ${user.name}`}
+              className={`group nav-item px-2.5 py-2 focus-visible:bg-accent data-[state=open]:bg-accent data-[state=open]:hover:bg-foreground/15 ${isCollapsed ? "lg:justify-center" : ""}`}>
+              <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-linear-to-br from-[var(--info)] to-[var(--accent-purple)] text-[13px] font-semibold text-[var(--canvas)] shadow-md shadow-blue-500/30">
                 {user.name?.charAt(0).toUpperCase() ?? "U"}
               </span>
-            </div>
-            <div
-              className={isCollapsed ? "lg:sr-only" : ""}
-              style={{ minWidth: 0, flex: 1 }}>
-              <p
-                style={{
-                  fontSize: "0.8125rem",
-                  fontWeight: 500,
-                  color: "var(--foreground)",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                  margin: 0,
-                  lineHeight: 1.3,
-                }}>
-                {user.name}
-              </p>
-              <p
-                style={{
-                  fontSize: "0.6875rem",
-                  color: "var(--muted-foreground)",
-                  margin: 0,
-                }}>
-                {formatRoleLabel(user.role)}
-              </p>
-            </div>
-          </div>
-
-          {user.role !== "admin" && (
-            <button
-              onClick={() => {
-                setMobileMenuOpen(false);
-                if (pathname === "/dashboard") {
-                  startDashboardTour(user.role);
-                } else if (pathname === "/leads") {
-                  startLeadsTour(user.role);
-                } else if (
-                  pathname.startsWith("/leads/") &&
-                  pathname !== "/leads/new"
-                ) {
-                  startLeadDetailTour(user.role);
-                } else if (pathname === "/clients") {
-                  startClientsTour(user.role);
-                } else if (pathname === "/work-queue") {
-                  startWorkQueueTour(user.role);
-                } else {
-                  startGenericTour();
-                }
-              }}
-              title="Page Guide"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "0.5rem",
-                width: "100%",
-                padding: "0.4375rem 0.625rem",
-                borderRadius: "9999px",
-                border: "none",
-                background: "transparent",
-                fontSize: "0.875rem",
-                color: "var(--muted-foreground)",
-                cursor: "pointer",
-                transition: "background 0.12s ease, color 0.12s ease",
-                marginBottom: "0.25rem",
-              }}
-              onMouseEnter={(e) => {
-                (e.currentTarget as HTMLButtonElement).style.background =
-                  "var(--soft-cloud)";
-                (e.currentTarget as HTMLButtonElement).style.color =
-                  "var(--foreground)";
-              }}
-              onMouseLeave={(e) => {
-                (e.currentTarget as HTMLButtonElement).style.background =
-                  "transparent";
-                (e.currentTarget as HTMLButtonElement).style.color =
-                  "var(--muted-foreground)";
-              }}>
-              <Map size={14} />
-              <span className={isCollapsed ? "lg:sr-only" : ""}>
-                Page Guide
+              <span className={`min-w-0 flex-1 ${isCollapsed ? "lg:sr-only" : ""}`}>
+                <span className="block truncate text-[13px] leading-tight font-medium text-foreground">{user.name}</span>
+                <span className="block text-[11px] text-muted-foreground">{formatRoleLabel(user.role)}</span>
               </span>
-            </button>
-          )}
-
-          <button
-            onClick={handleLogout}
-            title="Sign out"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "0.5rem",
-              width: "100%",
-              padding: "0.4375rem 0.625rem",
-              borderRadius: "9999px",
-              border: "none",
-              background: "transparent",
-              fontSize: "0.875rem",
-              color: "var(--muted-foreground)",
-              cursor: "pointer",
-              transition: "background 0.12s ease, color 0.12s ease",
-            }}
-            onMouseEnter={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.background =
-                "rgba(181,51,51,0.10)";
-              (e.currentTarget as HTMLButtonElement).style.color =
-                "var(--sale)";
-            }}
-            onMouseLeave={(e) => {
-              (e.currentTarget as HTMLButtonElement).style.background =
-                "transparent";
-              (e.currentTarget as HTMLButtonElement).style.color =
-                "var(--muted-foreground)";
-            }}>
-            <LogOut size={14} />
-            <span className={isCollapsed ? "lg:sr-only" : ""}>Sign out</span>
-          </button>
+              <ChevronDown size={16} aria-hidden className={`shrink-0 rotate-180 text-muted-foreground transition-transform group-data-[state=open]:rotate-0 ${isCollapsed ? "lg:hidden" : ""}`} />
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Content
+                aria-label="Account options"
+                side="top"
+                align="start"
+                sideOffset={8}
+                collisionPadding={8}
+                className="z-50 max-h-[var(--radix-popover-content-available-height)] w-[var(--radix-popover-trigger-width)] min-w-56 overflow-y-auto rounded-2xl border border-border bg-card p-2 text-card-foreground shadow-xl">
+                {canSwitchDashboard && (
+                  <div className="mb-1 border-b border-border px-1 pt-1 pb-3">
+                    <div className="mb-2 flex items-center gap-2 px-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+                      <Repeat size={14} aria-hidden /> View as
+                    </div>
+                    <div role="group" aria-label="View as dashboard" className="flex gap-1 rounded-full border border-border p-1">
+                      {([
+                        { value: "sales", label: "Sales", Icon: Briefcase },
+                        { value: "resume", label: "Resume", Icon: FileText },
+                      ] as const).map(({ value, label, Icon }) => (
+                        <Popover.Close
+                          key={value}
+                          aria-pressed={activeDashboard === value}
+                          aria-label={`View as ${label} dashboard`}
+                          onClick={() => {
+                            if (activeDashboard === value) return;
+                            setMobileMenuOpen(false);
+                            setActiveDashboard(value);
+                            const target = value === "resume" ? "/resume-dashboard" : "/dashboard";
+                            if (pathname !== target) router.push(target);
+                          }}
+                          className="nav-item h-9 flex-1 justify-center gap-1.5 px-1 text-[13px] focus-visible:bg-accent aria-pressed:bg-blue-500/15 aria-pressed:font-semibold aria-pressed:text-foreground aria-pressed:ring-1 aria-pressed:ring-blue-500/40 aria-pressed:hover:bg-blue-500/30">
+                          <Icon size={14} aria-hidden /> {label}
+                        </Popover.Close>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <Popover.Close
+                  onClick={handleLogout}
+                  className="nav-item text-sm focus-visible:bg-accent">
+                  <LogOut size={15} aria-hidden /> Sign out
+                </Popover.Close>
+              </Popover.Content>
+            </Popover.Portal>
+          </Popover.Root>
         </div>
       </aside>
     </>
