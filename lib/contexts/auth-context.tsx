@@ -10,6 +10,7 @@ import { disableWebPush } from '@/lib/utils/web-push-client';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const SERVER_SESSION_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
+const SESSION_STEP_TIMEOUT_MS = 15_000;
 const SERVER_SESSION_SYNC_STORAGE_KEY = 'crm.lastServerSessionSyncAt';
 const ACTIVE_DASHBOARD_STORAGE_KEY = 'crm.activeDashboard';
 type SessionBootstrap = { user: Record<string, unknown> & { $id: string }; status: NonNullable<AuthContextType['initialAccess']>['status'] };
@@ -47,6 +48,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     catch { return 'sales'; }
   });
   const lastServerSessionSyncAt = useRef(0);
+  const activeRotation = useRef<AbortController | null>(null);
   const serverSessionSyncPromise = useRef<Promise<SessionBootstrap | null> | null>(null);
 
   const readStoredServerSessionSyncAt = useCallback(() => {
@@ -68,6 +70,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const clearServerSession = useCallback(async () => {
+    // A late SDK result must not reinstall a cookie after session cleanup.
+    activeRotation.current?.abort();
     lastServerSessionSyncAt.current = 0;
     writeStoredServerSessionSyncAt(0);
     setServerSessionReady(false);
@@ -87,24 +91,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return serverSessionSyncPromise.current;
     }
 
-    serverSessionSyncPromise.current = withClientTimeout(async signal => {
-      const jwt = await account.createJWT();
-      if (signal.aborted) throw new Error('Session restoration timed out. Please retry.');
-      const response = await fetch('/api/auth/appwrite-session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ jwt: jwt.jwt, ...(bootstrap ? { bootstrap: true } : {}) }),
-        signal,
-      });
-      if (!response.ok) throw new Error('Failed to sync server session');
-      const data = bootstrap ? await response.json() : null;
-      if (signal.aborted) throw new Error('Session restoration timed out. Please retry.');
+    // The native SDK cannot be aborted. Only a timely result may start the
+    // cookie exchange. Give each round trip its own deadline, shared by all
+    // callers, while retaining the overall initial restore cancellation.
+    const rotation = new AbortController();
+    activeRotation.current = rotation;
+    const cancel = () => rotation.abort();
+    if (parentSignal?.aborted) cancel();
+    else parentSignal?.addEventListener('abort', cancel, { once: true });
+    const rotate = async () => {
+      const jwt = await withClientTimeout(() => account.createJWT(), SESSION_STEP_TIMEOUT_MS,
+        'Appwrite took too long to renew your session. Please retry.', rotation.signal);
+      const data = await withClientTimeout(async signal => {
+        const response = await fetch('/api/auth/appwrite-session', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ jwt: jwt.jwt, ...(bootstrap ? { bootstrap: true } : {}) }),
+          signal,
+        });
+        if (!response.ok) throw new Error('Failed to sync server session');
+        return bootstrap ? await response.json() : null;
+      }, SESSION_STEP_TIMEOUT_MS, 'The CRM took too long to verify your session. Please retry.', rotation.signal);
+      rotation.signal.throwIfAborted();
       const syncedAt = Date.now();
       lastServerSessionSyncAt.current = syncedAt;
       writeStoredServerSessionSyncAt(syncedAt);
       if (!bootstrap) return null;
       return data.user?.$id && data.status?.state ? data as SessionBootstrap : null;
-    }, 12_000, 'Session restoration timed out. Please retry.', parentSignal).catch(async error => {
+    };
+    serverSessionSyncPromise.current = rotate().catch(async error => {
       const nativeError = error as { code?: number; type?: string };
       if (nativeError?.type === 'user_more_factors_required') {
         // Keep Appwrite's password session so native MFA can complete.
@@ -120,16 +135,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         throw Object.assign(new Error('Your session has expired. Please sign in again.'), { code: 401 });
       }
       throw error;
-    }).finally(() => { serverSessionSyncPromise.current = null; });
+    }).finally(() => {
+      parentSignal?.removeEventListener('abort', cancel);
+      activeRotation.current = null;
+      serverSessionSyncPromise.current = null;
+    });
 
     return serverSessionSyncPromise.current;
   }, [clearServerSession, readStoredServerSessionSyncAt, writeStoredServerSessionSyncAt]);
 
-  const recoverServerSession = useCallback(async () => {
-    // Force bypasses the cooldown after an idle tab's 15-minute cookie expires.
-    // In-flight rotation is still shared with the focus/background refresh.
+  const recoverServerSession = useCallback(async (checkStartedAt?: number) => {
+    // A focus rotation can finish while an old-cookie 401 is in transit.
+    // Skip only the redundant rotation, never the subsequent access check.
+    if (checkStartedAt !== undefined && lastServerSessionSyncAt.current > checkStartedAt) return;
     await syncServerSession({ force: true });
-    window.dispatchEvent(new Event('crm-session-restored'));
   }, [syncServerSession]);
 
   // Fetch user document from database
@@ -390,10 +409,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [clearServerSession, user]);
 
-  const signup = useCallback(async () => {
-    throw new Error('Signup is disabled. Ask an admin to create the user account.');
-  }, []);
-
   // Role-based helper properties
   const isAdmin = user?.role === 'admin' || user?.role === 'developer';
   const isDeveloper = user?.role === 'developer';
@@ -454,7 +469,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       nativeMfaPending,
       login,
       logout,
-      signup,
     }),
     [
       user,
@@ -481,7 +495,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       nativeMfaPending,
       login,
       logout,
-      signup,
     ]
   );
 

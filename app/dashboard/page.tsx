@@ -1,5 +1,6 @@
 "use client";
 
+import { DashboardGreeting } from "@/components/crm-theme";
 import { useAuth } from "@/lib/contexts/auth-context";
 import { useCurrentMonthBounds } from "@/lib/hooks/use-current-month-bounds";
 import { useRouter } from "next/navigation";
@@ -724,13 +725,12 @@ function MainDashboard({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+      <div className="dashboard-heading flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <h1 className="text-2xl md:text-3xl font-bold">Dashboard</h1>
-          <p className="text-muted-foreground mt-1">
-            Welcome back, {user.name}
-          </p>
+          <DashboardGreeting name={user.name} />
         </div>
+        <div aria-hidden="true" className="holiday-garland" />
         <div className="flex flex-wrap items-center gap-2">
           <EstClock />
           <NotificationBell />

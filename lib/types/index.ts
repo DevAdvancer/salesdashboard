@@ -605,7 +605,7 @@ export interface AuthContext {
    */
   serverSessionReady: boolean;
   /** Rotate an expired CRM JWT using the existing native Appwrite session. */
-  recoverServerSession: () => Promise<void>;
+  recoverServerSession: (checkStartedAt?: number) => Promise<void>;
   sessionRestoreError?: string;
   retrySessionRestore?: () => void;
   /** Native password session exists, but its second factor is not complete. */
@@ -614,7 +614,6 @@ export interface AuthContext {
   initialAccess?: { userId: string; status: import('@/lib/server/crm-access').CrmAccessStatus } | null;
   login: (email: string, password: string) => Promise<User | null>;
   logout: () => Promise<void>;
-  signup: (name: string, email: string, password: string) => Promise<void>;
 }
 
 // History types

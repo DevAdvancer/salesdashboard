@@ -208,57 +208,6 @@ describe('Task 2.6: Authentication Flows', () => {
     });
   });
 
-  // Self-service signup was deliberately removed from the product: /signup
-  // redirects to /login, the login page renders no signup link, and
-  // AuthProvider.signup rejects. Admins create accounts instead.
-  describe('Signup is disabled', () => {
-    const SIGNUP_DISABLED_MESSAGE =
-      'Signup is disabled. Ask an admin to create the user account.';
-
-    it('should reject with a message pointing the caller at an admin', async () => {
-      const { result } = renderHook(() => useAuth(), { wrapper });
-
-      await waitFor(() => {
-        expect(result.current.loading).toBe(false);
-      });
-
-      await expect(
-        result.current.signup('New TeamLead', 'newmanager@test.com', 'password123')
-      ).rejects.toThrow(SIGNUP_DISABLED_MESSAGE);
-    });
-
-    it('should not create an account or a user document', async () => {
-      const { result } = renderHook(() => useAuth(), { wrapper });
-
-      await waitFor(() => {
-        expect(result.current.loading).toBe(false);
-      });
-
-      await expect(
-        result.current.signup('Test User', 'test@test.com', 'password123')
-      ).rejects.toThrow(SIGNUP_DISABLED_MESSAGE);
-
-      expect(mockAccount.create).not.toHaveBeenCalled();
-      expect(mockDatabases.createDocument).not.toHaveBeenCalled();
-      expect(result.current.user).toBeNull();
-    });
-
-    it('should not touch the existing session', async () => {
-      const { result } = renderHook(() => useAuth(), { wrapper });
-
-      await waitFor(() => {
-        expect(result.current.loading).toBe(false);
-      });
-
-      await expect(
-        result.current.signup('Test', 'test@test.com', 'password123')
-      ).rejects.toThrow(SIGNUP_DISABLED_MESSAGE);
-
-      expect(mockAccount.createEmailPasswordSession).not.toHaveBeenCalled();
-      expect(mockAccount.deleteSession).not.toHaveBeenCalled();
-    });
-  });
-
   describe('Session expiration handling', () => {
     it('should detect expired session on mount', async () => {
       const sessionExpiredError = {

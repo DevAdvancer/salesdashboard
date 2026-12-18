@@ -1,5 +1,6 @@
 'use client';
 
+import { WorkspaceTheme } from '@/components/settings/workspace-theme';
 import { CrmSelect } from '@/components/ui/crm-select';
 
 import { useEffect, useState } from 'react';
@@ -90,7 +91,7 @@ function SettingsContent() {
   };
 
   useEffect(() => {
-    const savedTheme = localStorage.getItem('salesdashboard-theme') === 'dark' ? 'dark' : 'light';
+    const savedTheme = localStorage.getItem('salesdashboard-theme') === 'light' ? 'light' : 'dark';
     setTheme(savedTheme);
     setDisplayTimeZone(getDisplayTimeZone());
     document.documentElement.classList.toggle('dark', savedTheme === 'dark');
@@ -431,6 +432,7 @@ function SettingsContent() {
                 Dark
               </button>
             </div>
+            {user.role === 'admin' && <WorkspaceTheme />}
           </CardContent>
         </Card>
 

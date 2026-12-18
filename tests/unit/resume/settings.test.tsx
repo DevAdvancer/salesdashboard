@@ -7,6 +7,7 @@ jest.mock('next/navigation', () => ({ useRouter: () => ({}) }));
 jest.mock('@/lib/contexts/auth-context', () => ({ useAuth: jest.fn() }));
 jest.mock('@/components/protected-route', () => ({ ProtectedRoute: ({ children }: any) => children }));
 jest.mock('@/components/settings/target-email-sender', () => ({ TargetEmailSender: () => 'Send Target Emails' }));
+jest.mock('@/components/settings/workspace-theme', () => ({ WorkspaceTheme: () => null }));
 jest.mock('@/app/actions/report-email-settings', () => ({ getReportEmailSettingsAction: jest.fn(async () => []) }));
 jest.mock('@/app/actions/profile', () => ({}));
 jest.mock('@/lib/appwrite', () => ({}));

@@ -37,27 +37,29 @@ export function CrmSecurityGate({ children }: { children: React.ReactNode }) {
       // A single temporary network failure should not dismantle the dashboard.
       // Recheck once, without showing an intermediate checking screen.
       const read = () => withClientTimeout(async signal => {
+        const startedAt = Date.now();
         const response = await fetch('/api/security/access', { cache: 'no-store', signal });
-        return { response, data: await response.json() };
+        return { startedAt, response, data: await response.json() };
       }, 10_000, 'Access verification took too long. Please retry.');
       let checked = await read().catch(() => null);
       if (requestGeneration !== generation.current) return;
       if (!checked || checked.response.status >= 500) checked = await read();
       if (requestGeneration !== generation.current) return;
-      let response = checked?.response;
-      if (response?.status === 401 && recoverServerSession) {
-        await withClientTimeout(() => recoverServerSession(), 12_000, 'Session restoration took too long. Please retry.');
+      if (checked.response.status === 401 && recoverServerSession) {
+        // AuthProvider owns the bounded rotation shared with focus refresh.
+        await recoverServerSession(checked.startedAt);
+        if (requestGeneration !== generation.current) return;
         checked = await read();
-        response = checked.response;
       }
-      if (!response || !checked) throw new Error('Could not check CRM access.');
-      const data = checked.data;
+      const { response, data } = checked;
       if (requestGeneration !== generation.current) return;
       setSessionExpired(response.status === 401);
       if (!response.ok) throw new Error(data.error || 'Could not check CRM access.');
-      if (requestGeneration !== generation.current) return;
       setResult({ userId, status: data });
       setError('');
+      if (data.state === 'allowed' || data.state === 'disabled') {
+        window.dispatchEvent(new Event('crm-session-restored'));
+      }
     } catch (err) {
       if (requestGeneration !== generation.current) return;
       if ((err as { code?: number })?.code === 401) setSessionExpired(true);

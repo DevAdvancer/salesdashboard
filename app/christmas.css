@@ -1,0 +1,127 @@
+.holiday-garland { display: none; }
+
+html[data-crm-theme="christmas"] {
+  --background: #fffbef;
+  --ink: #11221b;
+  --soft-cloud: #ebf5ec;
+  --hairline: #9cbfa3;
+  --hairline-soft: #c8dfc9;
+  --primary: #005723;
+  --sidebar: #f0faef;
+  --ring: #18804b;
+  --holiday-title: #00481e;
+  --holiday-greeting: var(--holiday-title);
+  --holiday-active: linear-gradient(105deg, #00622a, #00491b);
+  --holiday-active-text: white;
+}
+
+html.dark[data-crm-theme="christmas"] {
+  --background: #001009;
+  --canvas: #031a10;
+  --ink: #f6fcf7;
+  --soft-cloud: #163526;
+  --hairline: #49835c;
+  --hairline-soft: #305b40;
+  --mute: #bacdc0;
+  --primary: #20ea89;
+  --sidebar: #00170e;
+  --ring: #30e594;
+  --holiday-title: #f6fff8;
+  --holiday-greeting: #ffdc88;
+  --holiday-active: linear-gradient(105deg, #16ec8b, #00c96a);
+  --holiday-active-text: #002a14;
+}
+
+[data-crm-theme="christmas"] {
+  .crm-sidebar { background: var(--sidebar); }
+  .nav-item.active {
+    background: var(--holiday-active);
+    color: var(--holiday-active-text);
+    box-shadow: 0 4px 14px #00b05a35;
+  }
+  .nav-item.active svg { color: inherit; }
+  .crm-brand { overflow: visible; }
+  .crm-brand::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    width: 82%;
+    height: 78%;
+    left: -8%;
+    top: -36%;
+    background: url("/christmas/hat.webp") center / contain no-repeat;
+    transform: rotate(-12deg);
+  }
+  .dashboard-heading h1, .dashboard-greeting {
+    color: var(--holiday-title);
+    font-weight: 700;
+  }
+  .dashboard-greeting { color: var(--holiday-greeting); }
+  .dashboard-heading ~ * .bg-card {
+    border-color: var(--hairline-soft);
+    box-shadow: 0 4px 9px -5px #00391c42;
+  }
+  .dashboard-heading ~ * .bg-card .text-card-foreground {
+    color: var(--holiday-title);
+  }
+  .dashboard-heading ~ * .bg-card {
+    --info: var(--primary);
+    --info-deep: var(--primary);
+  }
+  .holiday-garland {
+    display: block;
+    pointer-events: none;
+    position: absolute;
+    top: -0.7rem;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(68%, 24rem);
+    aspect-ratio: 5;
+    background: url("/christmas/garland.webp") center top / 100% 100% no-repeat;
+    filter: drop-shadow(0 3px 3px #36190035);
+  }
+  .lead-kpi-summary::after {
+    content: "";
+    display: block;
+    margin-left: auto;
+    width: min(100%, 16rem);
+    aspect-ratio: 1.65;
+    background: url("/christmas/tree.webp") right bottom / contain no-repeat;
+    pointer-events: none;
+  }
+  @media (min-width: 64rem) {
+    .holiday-garland {
+      position: relative;
+      flex: 1 1 0;
+      min-width: 0;
+      aspect-ratio: auto;
+      left: auto;
+      top: auto;
+      transform: none;
+      align-self: flex-start;
+      margin-top: -3.05rem;
+      max-width: 36rem;
+      height: 5.75rem;
+      background-size: 100% min(100%, 7vw);
+    }
+  }
+}
+
+/* Keep room for the date picker when the desktop sidebar is visible. */
+@media (min-width: 64rem) and (max-width: 89rem) {
+  [data-crm-theme="christmas"] .dashboard-heading {
+    position: relative;
+    padding-top: 2.5rem;
+  }
+  [data-crm-theme="christmas"] .holiday-garland {
+    position: absolute;
+    width: 25rem;
+    left: 50%;
+    transform: translateX(-50%);
+    top: 0;
+    background-size: 100% auto;
+  }
+  [data-crm-theme="christmas"] #tour-global-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

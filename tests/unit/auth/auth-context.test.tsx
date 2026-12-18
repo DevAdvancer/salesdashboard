@@ -79,32 +79,7 @@ describe('AuthContext', () => {
       expect(result.current.isAgent).toBe(false);
       expect(typeof result.current.login).toBe('function');
       expect(typeof result.current.logout).toBe('function');
-      expect(typeof result.current.signup).toBe('function');
-    });
-  });
-
-  // Self-service signup was deliberately removed from the product: /signup
-  // redirects to /login, the login page renders no signup link, and
-  // AuthProvider.signup rejects. Accounts are created by an admin instead.
-  describe('signup', () => {
-    it('should reject because self-service signup is disabled', async () => {
-      mockAccount.get.mockRejectedValue(new Error('No session'));
-
-      const { result } = renderHook(() => useAuth(), { wrapper });
-
-      await waitFor(() => {
-        expect(result.current.loading).toBe(false);
-      });
-
-      await expect(
-        result.current.signup('Test TeamLead', 'teamLead@test.com', 'password123')
-      ).rejects.toThrow('Signup is disabled. Ask an admin to create the user account.');
-
-      expect(mockAccount.create).not.toHaveBeenCalled();
-      expect(mockDatabases.createDocument).not.toHaveBeenCalled();
-      expect(mockAccount.createEmailPasswordSession).not.toHaveBeenCalled();
-      expect(result.current.user).toBeNull();
-      expect(result.current.isTeamLead).toBe(false);
+      expect(result.current).not.toHaveProperty('signup');
     });
   });
 

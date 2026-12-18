@@ -1,5 +1,8 @@
 import React, { Suspense } from "react";
 import "./globals.css";
+import "./christmas.css";
+import { getCrmTheme } from "@/lib/server/crm-theme";
+import { CrmTheme } from "@/components/crm-theme";
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { AuthProvider } from "@/lib/contexts/auth-context";
@@ -58,13 +61,14 @@ const themeBootScript = `
 })();
 `;
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const theme = await getCrmTheme();
   return (
-    <html lang="en" className={`${plusJakartaSans.variable} ${bebasNeue.variable}`} suppressHydrationWarning data-scroll-behavior="smooth">
+    <html lang="en" data-crm-theme={theme} className={`${plusJakartaSans.variable} ${bebasNeue.variable}`} suppressHydrationWarning data-scroll-behavior="smooth">
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
       </head>
@@ -79,7 +83,7 @@ export default function RootLayout({
               <QueryProvider>
                 <AccessControlProvider>
                   <NotificationProvider>
-                    <AppLayout>{children}</AppLayout>
+                    <CrmTheme value={theme}><AppLayout>{children}</AppLayout></CrmTheme>
                     <Toaster />
                   </NotificationProvider>
                 </AccessControlProvider>

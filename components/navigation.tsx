@@ -510,13 +510,13 @@ export function Navigation({
 
       {/* ── Sidebar ── */}
       <aside
-        className={`fixed top-0 left-0 h-full w-64 flex flex-col z-40 transition-all duration-300 lg:translate-x-0 bg-card border-r border-border/50 lg:w-64 ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full"}`}
+        className={`crm-sidebar fixed top-0 left-0 h-full w-64 flex flex-col z-40 transition-all duration-300 lg:translate-x-0 bg-card border-r border-border/50 lg:w-64 ${mobileMenuOpen ? "translate-x-0" : "-translate-x-full"}`}
         style={{
         }}>
         {/* Brand */}
         <div className="flex items-center border-b border-border p-5">
           <div className="flex items-center gap-2 min-w-0 flex-1">
-            <div className="shrink-0 relative flex items-center justify-center w-14 h-12 overflow-hidden">
+            <div className="crm-brand shrink-0 relative flex items-center justify-center w-14 h-12 overflow-hidden">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/silverspace.png?v=1"

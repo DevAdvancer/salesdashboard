@@ -101,7 +101,7 @@ export default function LoginPage() {
         </div>
 
         <section className={styles.panel} aria-labelledby="login-title">
-          <span className={styles.logo}>
+          <span className={`${styles.logo} crm-brand`}>
             <Image src="/silverspace.png" alt="Silverspace Inc." width={88} height={88} loading="eager" style={{ opacity: showSilverspace ? 1 : 0 }} />
             <Image src="/vizva.png" alt="Vizva Inc." width={88} height={88} loading="eager" style={{ opacity: showSilverspace ? 0 : 1 }} />
           </span>

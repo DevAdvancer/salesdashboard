@@ -1,5 +1,6 @@
 "use client";
 
+import { DashboardGreeting } from "@/components/crm-theme";
 import { useAuth } from "@/lib/contexts/auth-context";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useMemo } from "react";
@@ -95,8 +96,9 @@ function ResumeDashboardContent() {
       <div className="dashboard-heading flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between">
         <div>
           <h1 className="text-2xl md:text-3xl font-bold">Resume Dashboard</h1>
-          <p className="text-muted-foreground mt-1">Welcome back, {user.name}</p>
+          <DashboardGreeting name={user.name} />
         </div>
+        <div aria-hidden="true" className="holiday-garland" />
         
         <div className="flex flex-wrap items-center gap-2 self-start xl:self-auto">
           <NotificationBell />

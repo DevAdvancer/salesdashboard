@@ -1,6 +1,5 @@
 import { isRoleEligibleForComponent } from '@/lib/constants/component-access';
 import { isValidRole, VALID_ROLES } from '@/lib/types';
-import { getSignupRoleForEmail } from '@/lib/utils/user-hierarchy';
 
 // The retired roles are the legacy `manager` / `assistant_manager` pair that
 // `team_lead` replaced. A blanket manager -> teamLead rename (commit 9b76b2a)
@@ -28,9 +27,5 @@ describe('retired manager roles', () => {
     // ...but the surviving team_lead role does keep its access.
     expect(isRoleEligibleForComponent('dashboard', 'team_lead')).toBe(true);
     expect(isRoleEligibleForComponent('user-management', 'team_lead')).toBe(true);
-  });
-
-  it('uses admin as the default signup role for non-bootstrap users', () => {
-    expect(getSignupRoleForEmail('new-user@example.com')).toBe('admin');
   });
 });

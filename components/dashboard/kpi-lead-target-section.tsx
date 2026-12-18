@@ -127,7 +127,7 @@ export function KpiLeadTargetSection({
                 Click a slice to see who fell short.
               </p>
             </div>
-            <div className="space-y-2">
+            <div className="lead-kpi-summary space-y-2">
               <SummaryRow
                 tone="success"
                 label="Completed KPI"
