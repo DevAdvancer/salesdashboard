@@ -7,7 +7,7 @@ import { assertAuthenticatedUserId, getAuthenticatedUserDoc } from "@/lib/server
 import { COLLECTIONS, DATABASE_ID } from "@/lib/constants/appwrite";
 import type { AttendanceRecord, Department, LinkedinAccount, User } from "@/lib/types";
 import { createNotificationRecord, createNotificationsForRecipients } from "@/lib/server/notifications";
-import { getEtDateKey, isAttendanceAdminLikeReadRole, isAttendanceAdminWriteRole, normalizeDepartment, matchesDepartmentScope, getEtHour, assertDateKey, dateKeyToUtcDate, utcDateToDateKey, addDaysUtc, buildInclusiveDateKeys, getIsoWeekStartDateKey, getMonthStartDateKey, getMonthEndDateKey, logAuditAction, getAttendanceDoc, upsertAttendanceDoc, getActiveLinkedinAccountsForUser, getActiveLinkedinAccountsForUsers, formatLinkedinAccountsForNotification } from "./shared";
+import { canManageAttendance, assertResumeSeniorAttendanceTarget, isResumeSeniorLead, getEtDateKey, isAttendanceAdminLikeReadRole, normalizeDepartment, matchesDepartmentScope, getEtHour, assertDateKey, dateKeyToUtcDate, utcDateToDateKey, addDaysUtc, buildInclusiveDateKeys, getIsoWeekStartDateKey, getMonthStartDateKey, getMonthEndDateKey, logAuditAction, getAttendanceDoc, upsertAttendanceDoc, getActiveLinkedinAccountsForUser, getActiveLinkedinAccountsForUsers, formatLinkedinAccountsForNotification } from "./shared";
 
 
 export async function markAttendancePresenceAction(input: {
@@ -16,7 +16,7 @@ export async function markAttendancePresenceAction(input: {
     }) {
     await assertAuthenticatedUserId(input.currentUserId);
     const user = await getAuthenticatedUserDoc();
-    if (attendanceExempt(user.role)) {
+    if (attendanceExempt(user.role, user.department)) {
     return { dateKey: getEtDateKey(new Date()), marked: false };
     }
 
@@ -88,7 +88,7 @@ export async function getMyAttendanceToggleStateAction(input: {
     }) {
     await assertAuthenticatedUserId(input.currentUserId);
     const user = await getAuthenticatedUserDoc();
-    if (attendanceExempt(user.role)) {
+    if (attendanceExempt(user.role, user.department)) {
     return {
       dateKey: getEtDateKey(new Date()),
       present: false,
@@ -114,7 +114,7 @@ export async function getMyAttendanceToggleStateAction(input: {
 export async function markMyselfPresentAction(input: { currentUserId: string }) {
     await assertAuthenticatedUserId(input.currentUserId);
     const user = await getAuthenticatedUserDoc();
-    if (attendanceExempt(user.role)) {
+    if (attendanceExempt(user.role, user.department)) {
     throw new Error("Unauthorized");
     }
 
@@ -165,7 +165,8 @@ export async function markAttendancePresentByTeamLeadAction(input: {
     }) {
     await assertAuthenticatedUserId(input.currentUserId);
     const actor = await getAuthenticatedUserDoc();
-    if (actor.role !== "team_lead" && !isAttendanceAdminWriteRole(actor.role)) {
+    const managesAttendance = canManageAttendance(actor);
+    if (actor.role !== "team_lead" && !managesAttendance) {
     throw new Error("Unauthorized");
     }
 
@@ -178,12 +179,13 @@ export async function markAttendancePresentByTeamLeadAction(input: {
     const todayKey = getEtDateKey(now);
     const dateKey = input.dateKey ? assertDateKey(input.dateKey) : todayKey;
     const isPastDate = dateKey < todayKey;
-    if (isPastDate && !isAttendanceAdminWriteRole(actor.role)) {
+    if (isPastDate && !managesAttendance) {
     throw new Error("Only admin or operations can update past attendance");
     }
 
     const { databases } = await createAdminClient();
-    const userDoc = (await databases.getDocument(
+    const reads = isResumeSeniorLead(actor) ? databases.uncachedReads : databases;
+    const userDoc = (await reads.getDocument(
             DATABASE_ID,
             COLLECTIONS.USERS,
             input.userId,
@@ -192,7 +194,9 @@ export async function markAttendancePresentByTeamLeadAction(input: {
     throw new Error("Only agents, team leads, and lead generation can be marked present");
     }
 
+    await assertResumeSeniorAttendanceTarget(reads, actor, userDoc);
     if (actor.role === "team_lead") {
+    if (!matchesDepartmentScope(userDoc, normalizeDepartment(actor.department))) throw new Error('Unauthorized');
     if (userDoc.role === "agent" || userDoc.role === "lead_generation") {
       const teamLeadId = typeof userDoc.teamLeadId === "string" ? userDoc.teamLeadId : "";
       if (!teamLeadId) {
@@ -233,7 +237,7 @@ export async function markAttendancePresentByTeamLeadAction(input: {
               absentNotifiedAt: null,
               adminEscalatedAt: null,
               presentWithDelegateFlag: shouldFlagPresentWithDelegate,
-              ...(isAttendanceAdminWriteRole(actor.role)
+              ...(managesAttendance
                 ? { delegateUserId: null, assignedById: null, assignedAt: null }
                 : {}),
             },

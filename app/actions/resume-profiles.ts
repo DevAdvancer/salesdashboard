@@ -3,7 +3,8 @@
 import { after } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { callProfileId, findCallProfile, linkCallProfile } from '@/lib/server/call-profile';
-import { MARKETING_READY_STAGE, resumeStageName, storedStageNames } from '@/lib/constants/resume-sla';
+import { canAssignCalls, canCreateResumeProfile, canHandleCall } from '@/lib/utils/call-assignment';
+import { canSelectResumeStage, MARKETING_READY_STAGE, resumeStageName, storedStageNames } from '@/lib/constants/resume-sla';
 import { scheduleResumeDeadline } from '@/lib/server/resume-deadline';
 import { logAction } from '@/lib/services/audit-service';
 import { ID, Query } from 'node-appwrite';
@@ -47,6 +48,29 @@ function notifyAfterSave(send: () => Promise<void>) {
   });
 }
 
+function notifyResumeStageChange(
+  databases: Awaited<ReturnType<typeof createAdminClient>>['databases'],
+  actorId: string,
+  profile: Pick<ResumeProfile, '$id' | 'assignedToId'>,
+  body: string,
+) {
+  notifyAfterSave(async () => {
+    const leads = await getResumeTeamLeads(databases);
+    await createNotificationsForRecipients(
+      databases,
+      [profile.assignedToId, ...leads.map(lead => lead.$id)].filter(id => id && id !== actorId),
+      {
+        title: 'Resume Profile Stage Updated',
+        body,
+        targetId: profile.$id,
+        targetType: 'resume_profile',
+        type: 'resume_stage_updated',
+      },
+      new Map(leads.map(lead => [lead.$id, lead])),
+    );
+  });
+}
+
 /**
  * Returns options for initializing and assigning Resume Profiles:
  * - callRequests: Call requests that are marked 'call_done'.
@@ -55,23 +79,25 @@ function notifyAfterSave(send: () => Promise<void>) {
 export async function getResumeProfileOptionsAction() {
   try {
     const actor = await getAuthenticatedUserDoc();
-    if (!actor || !isResumeSide(actor)) {
+    if (!actor || !canCreateResumeProfile(actor)) {
       return { callRequests: [], assignableUsers: [] };
     }
 
     const { databases } = await createAdminClient();
 
+    const canAssign = canAssignCalls(actor);
     const [callRequests, users] = await Promise.all([
       listAllDocuments<CallRequest & { $id: string }>({
         databases,
         databaseId: DATABASE_ID,
         collectionId: COLLECTIONS.CALL_REQUESTS,
         queries: [Query.equal('status', 'call_done'), Query.isNull('resumeProfileId'),
+          ...(!canAssign ? [Query.equal('assignedToId', actor.$id)] : []),
           Query.select(['$id', 'clientName', 'assignedToId', 'leadId', 'requestedByName', 'createdAt'])],
         pageLimit: 100,
         maxPages: 10,
       }).catch(() => [] as (CallRequest & { $id: string })[]),
-      listAllDocuments<User>({
+      canAssign ? listAllDocuments<User>({
         databases,
         databaseId: DATABASE_ID,
         collectionId: COLLECTIONS.USERS,
@@ -79,7 +105,7 @@ export async function getResumeProfileOptionsAction() {
         Query.equal('role', ['agent', 'team_lead', 'senior_tl']), Query.select(['$id', 'name', 'email', 'role', 'department'])],
         pageLimit: 100,
         maxPages: 10,
-      }).catch(() => [] as User[]),
+      }).catch(() => [] as User[]) : [actor],
     ]);
 
     const sortedCallRequests = [...callRequests].sort(
@@ -298,6 +324,7 @@ export async function getResumeProfileByIdAction(id: string): Promise<ResumeProf
   try {
     const { databases } = await createAdminClient();
     const doc = await databases.uncachedReads.getDocument(DATABASE_ID, COLLECTIONS.RESUME_PROFILES, id);
+    if (actor.role === 'agent' && doc.assignedToId !== actor.$id) return null;
     return visibleProfile(doc, actor);
   } catch {
     return null;
@@ -323,20 +350,10 @@ export interface UpdateResumeProfileInput extends Partial<CreateResumeProfileInp
  */
 export async function createResumeProfileAction(input: CreateResumeProfileInput): Promise<ResumeProfileDocument> {
   const actor = await getAuthenticatedUserDoc();
-  if (!actor || !isResumeSide(actor)) {
+  if (!actor || !canCreateResumeProfile(actor)) {
     throw new Error('Not authorized to create resume profiles');
   }
-
-  const isLeadership =
-    actor.role === 'admin' ||
-    actor.role === 'developer' ||
-    actor.role === 'monitor' ||
-    actor.role === 'operations';
-  const canExplicitlyCreate = actor.role === 'team_lead' || actor.role === 'senior_tl' || isLeadership;
-
-  if (!canExplicitlyCreate) {
-    throw new Error('Only Team Leads, Senior TLs, and Admins can explicitly create a resume profile.');
-  }
+  const canAssign = canAssignCalls(actor);
 
   if (!input.candidateName?.trim()) {
     throw new Error('Candidate Name is required');
@@ -350,6 +367,7 @@ export async function createResumeProfileAction(input: CreateResumeProfileInput)
     ? await databases.uncachedReads.getDocument(DATABASE_ID, COLLECTIONS.CALL_REQUESTS, input.callRequestId)
     : null;
   if (call) {
+    if (!canHandleCall(actor, { assignedToId: call.assignedToId })) throw new Error('This call is not assigned to you.');
     if (call.status !== 'call_done') throw new Error('Complete the call before creating a profile.');
     if (call.resumeProfileId || await findCallProfile(databases.uncachedReads, call.$id)) {
       throw new Error('This call already has a profile. Open it from Calls.');
@@ -361,8 +379,8 @@ export async function createResumeProfileAction(input: CreateResumeProfileInput)
     leadId: call?.leadId ?? input.leadId ?? null,
     candidateName: input.candidateName.trim(),
     stage,
-    assignedToId: canExplicitlyCreate ? (input.assignedToId ?? null) : null,
-    assignedToName: canExplicitlyCreate ? (input.assignedToName ?? null) : null,
+    assignedToId: canAssign ? (input.assignedToId ?? null) : actor.$id,
+    assignedToName: canAssign ? (input.assignedToName ?? null) : actor.name,
     createdBy: actor.$id,
     createdByName: actor.name,
     createdAt: now,
@@ -398,7 +416,7 @@ export async function createResumeProfileAction(input: CreateResumeProfileInput)
   notifyAfterSave(async () => {
     // Notify assigned user & Resume TLs
     const recipientIds = new Set<string>();
-    if (input.assignedToId && input.assignedToId !== actor.$id) {
+    if (canAssign && input.assignedToId && input.assignedToId !== actor.$id) {
       recipientIds.add(input.assignedToId);
     }
     const leads = await getResumeTeamLeads(databases);
@@ -441,6 +459,7 @@ export async function updateResumeProfileAction(input: UpdateResumeProfileInput)
 
   const { databases } = await createAdminClient();
   const existing = await databases.uncachedReads.getDocument(DATABASE_ID, COLLECTIONS.RESUME_PROFILES, input.$id);
+  if (actor.role === 'agent' && existing.assignedToId !== actor.$id) throw new Error('This profile is not assigned to you.');
   assertOutsideMarketing(existing);
   if (existing.complianceStatus === 'pending') throw new Error('This profile is awaiting approval.');
 
@@ -495,7 +514,9 @@ export async function updateResumeProfileAction(input: UpdateResumeProfileInput)
   if (stageChanged) {
     const selectedStage = RESUME_PROFILE_STAGES.find(value => value === input.stage);
     if (!selectedStage) throw new Error('Invalid resume stage.');
-    if (existing.complianceStatus !== 'approved') throw new Error('Compliance approval is required to change stages.');
+    if (!canSelectResumeStage(existing.stage, selectedStage, existing.complianceStatus === 'approved')) {
+      throw new Error('Compliance approval is required to change to this stage.');
+    }
     // Approval belongs to the profile. Only a compliance decision can replace it.
     const startedAt = new Date().toISOString();
     await scheduleResumeDeadline(input.$id, selectedStage, startedAt);
@@ -522,32 +543,8 @@ export async function updateResumeProfileAction(input: UpdateResumeProfileInput)
   });
 
   if (stageChanged) {
-    notifyAfterSave(async () => {
-      const recipientIds = new Set<string>();
-      const assignedId = (updates.assignedToId ?? existing.assignedToId) as string | null;
-      if (assignedId && assignedId !== actor.$id) {
-        recipientIds.add(assignedId);
-      }
-      const leads = await getResumeTeamLeads(databases);
-      leads.forEach(({ $id: id }) => {
-        if (id !== actor.$id) recipientIds.add(id);
-      });
-
-      if (recipientIds.size > 0) {
-        await createNotificationsForRecipients(
-          databases,
-          Array.from(recipientIds),
-          {
-            title: 'Resume Profile Stage Updated',
-            body: `${actor.name} moved ${existing.candidateName} from "${existing.stage}" to "${updates.stage}".`,
-            targetId: input.$id,
-            targetType: 'resume_profile',
-            type: 'resume_stage_updated',
-          },
-          new Map(leads.map(lead => [lead.$id, lead]))
-        );
-      }
-    });
+    notifyResumeStageChange(databases, actor.$id, { $id: updated.$id, assignedToId: updated.assignedToId },
+      `${actor.name} moved ${updated.candidateName} from "${resumeStageName(existing.stage)}" to "${updated.stage}".`);
   }
 
   revalidatePath('/resume');
@@ -771,7 +768,7 @@ export async function submitResumeForApprovalAction(id: string): Promise<ResumeP
   if (!isResumeSide(actor) || actor.role === 'compliance') throw new Error('You cannot submit this profile.');
   const { databases } = await createAdminClient();
   const existing = await databases.uncachedReads.getDocument(DATABASE_ID, COLLECTIONS.RESUME_PROFILES, id);
-  if (actor.role === 'agent' && actor.$id !== existing.assignedToId && actor.$id !== existing.createdBy) {
+  if (actor.role === 'agent' && actor.$id !== existing.assignedToId) {
     throw new Error('You cannot submit this profile.');
   }
   assertOutsideMarketing(existing);
@@ -784,6 +781,8 @@ export async function submitResumeForApprovalAction(id: string): Promise<ResumeP
     stage: 'Approval', stageUpdatedAt: now, updatedAt: now, complianceStatus: 'pending',
     complianceApprovedAt: null, complianceApprovedById: null, lastAlertStage: null, lastAlertAt: null,
   });
+  notifyResumeStageChange(databases, actor.$id, { $id: updated.$id, assignedToId: updated.assignedToId },
+    `${actor.name} submitted ${updated.candidateName} for Compliance approval.`);
   revalidatePath('/compliance-dashboard');
   revalidatePath('/resume');
   return visibleProfile(updated, actor);

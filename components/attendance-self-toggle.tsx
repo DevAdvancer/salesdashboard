@@ -30,7 +30,7 @@ export function AttendanceSelfToggle() {
   // Bumped at 10 AM Eastern and at midnight so the label follows the clock without a server call.
   const [clockTick, setClockTick] = useState(0);
 
-  const visible = Boolean(user && !attendanceExempt(user.role));
+  const visible = Boolean(user && !attendanceExempt(user.role, user.department));
 
   const refresh = useCallback(async ({ forceRefresh = false }: { forceRefresh?: boolean } = {}) => {
     if (!user || !visible) return;

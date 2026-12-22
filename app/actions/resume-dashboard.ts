@@ -6,7 +6,7 @@ import { createAdminClient } from '@/lib/server/appwrite';
 import { COLLECTIONS, DATABASE_ID } from '@/lib/constants/appwrite';
 import { getAuthenticatedUserDoc } from '@/lib/server/current-user';
 import { isResumeSide } from '@/lib/utils/resume-helpers';
-import { getAgentsByTeamLead } from '@/lib/services/user-service';
+import { getResumeIntake, resumeReportUserIds } from '@/lib/server/resume-report-scope';
 import { resumeStageName } from '@/lib/constants/resume-sla';
 import { RESUME_PROFILE_STAGES, type ResumeProfile } from '@/lib/types';
 import { Query } from 'node-appwrite';
@@ -40,11 +40,13 @@ export interface ResumeDashboardData {
     rejected: number;
     unknown: number;
   };
+  intake: Awaited<ReturnType<typeof getResumeIntake>>;
   recentActivities: Array<{
     id: string;
     profileId: string;
     candidateName: string;
-    type: 'created' | 'marketing' | 'compliance_approved';
+    type: 'created' | 'from_call' | 'stage_changed' | 'marketing' | 'compliance_approved';
+    stage?: string;
     timestamp: string;
     agentName: string;
   }>;
@@ -56,6 +58,7 @@ const STAGE_COLORS: Record<string, string> = {
   Formatting: '#e05a68',
   'Sent': '#0eae99',
   'Modification/Approval': '#a477df',
+  Stalled: '#64748b',
   Marketing: '#0284c7',
   Placed: '#16a34a',
 };
@@ -74,30 +77,19 @@ export async function getResumeDashboardDataAction(
   const queries = [Query.select([
     '$id', 'stage', 'assignedToId', 'assignedToName', 'candidateName', 'createdAt',
     'marketingMovedAt', 'movedToMarketing', 'complianceStatus', 'complianceApprovedAt',
+    'stageUpdatedAt', 'createdByName', 'callRequestId',
   ])];
   
-  if (actor.role === 'admin' || actor.role === 'monitor' || actor.role === 'operations' || actor.role === 'compliance') {
-    // Admins and compliance see all
-  } else if (actor.role === 'team_lead') {
-    const agents = await getAgentsByTeamLead(actor.$id, 'resume');
-    const teamIds = agents.map(a => a.$id);
-    teamIds.push(actor.$id); // include self
-    queries.push(Query.equal('assignedToId', teamIds));
-  } else {
-    // Agents see only themselves
-    queries.push(Query.equal('assignedToId', actor.$id));
-  }
+  const userIds = await resumeReportUserIds(databases, actor);
+  if (userIds) queries.push(Query.equal('assignedToId', userIds));
   
-  const allProfiles = await listAllDocuments<ResumeProfile>({
-    databases,
-    databaseId: DATABASE_ID,
-    collectionId: COLLECTIONS.RESUME_PROFILES,
-    pageLimit: 1000,
-    queries
-  });
-
   const fromDate = dateRange.from ? new Date(easternDayBounds(dateRange.from, dateRange.from).from) : new Date(0);
   const toDate = dateRange.to ? new Date(easternDayBounds(dateRange.to, dateRange.to).to) : new Date();
+
+  const [allProfiles, intake] = await Promise.all([
+    listAllDocuments<ResumeProfile>({ databases, databaseId: DATABASE_ID, collectionId: COLLECTIONS.RESUME_PROFILES, pageLimit: 1000, queries }),
+    getResumeIntake(databases, userIds, fromDate.toISOString(), toDate.toISOString()),
+  ]);
 
   const isWithinRange = (dateString?: string | null) => {
     if (!dateString) return false;
@@ -111,6 +103,7 @@ export async function getResumeDashboardDataAction(
     kpiRows: [],
     complianceOverview: { pending: 0, approved: 0, rejected: 0, unknown: 0 },
     recentActivities: [],
+    intake,
   };
 
   const stageCounts = new Map<string, number>(RESUME_PROFILE_STAGES.map(stage => [stage, 0]));
@@ -133,7 +126,7 @@ export async function getResumeDashboardDataAction(
     const assignedId = doc.assignedToId || 'unassigned';
     const assignedName = doc.assignedToId ? doc.assignedToName || 'Name unavailable' : 'Unassigned';
     const candidateName = doc.candidateName || 'Unknown Candidate';
-    const createdAt = doc.createdAt;
+    const createdAt = doc.createdAt || doc.$createdAt;
     const marketingMovedAt = doc.marketingMovedAt;
     const complianceStatus = doc.complianceStatus;
     const complianceApprovedAt = doc.complianceApprovedAt;
@@ -163,15 +156,15 @@ export async function getResumeDashboardDataAction(
     }
     const agentStats = agentMap.get(assignedId)!;
     
-    if (isWithinRange(createdAt)) {
-      agentStats.profilesAssigned++;
+    if (isWithinRange(createdAt)) agentStats.profilesAssigned++;
+    if (createdAt) {
       allActivities.push({
         id: `${doc.$id}-created`,
         profileId: doc.$id,
         candidateName,
-        type: 'created',
+        type: doc.callRequestId ? 'from_call' : 'created',
         timestamp: createdAt,
-        agentName: assignedName,
+        agentName: doc.createdByName || assignedName,
       });
     }
 
@@ -183,7 +176,9 @@ export async function getResumeDashboardDataAction(
         const timeDiff = new Date(marketingMovedAt).getTime() - new Date(createdAt).getTime();
         agentStats._totalTimeToMarketing += timeDiff;
       }
-      
+    }
+
+    if (doc.movedToMarketing && marketingMovedAt) {
       allActivities.push({
         id: `${doc.$id}-marketing`,
         profileId: doc.$id,
@@ -194,10 +189,17 @@ export async function getResumeDashboardDataAction(
       });
     }
 
+    if (!doc.movedToMarketing && doc.stageUpdatedAt && Date.parse(doc.stageUpdatedAt) > Date.parse(createdAt || '')) {
+      allActivities.push({
+        id: `${doc.$id}-stage`, profileId: doc.$id, candidateName, type: 'stage_changed',
+        stage, timestamp: doc.stageUpdatedAt, agentName: assignedName,
+      });
+    }
+
     if (complianceStatus === 'pending') agentStats.compliancePending++;
     if (complianceStatus === 'approved') agentStats.complianceApproved++;
     
-    if (complianceStatus === 'approved' && isWithinRange(complianceApprovedAt)) {
+    if (complianceStatus === 'approved' && complianceApprovedAt) {
       allActivities.push({
         id: `${doc.$id}-compliance`,
         profileId: doc.$id,
@@ -234,6 +236,7 @@ export async function getResumeDashboardDataAction(
   
   // Sort activities by most recent and take top five
   dashboardData.recentActivities = allActivities
+    .filter(activity => Number.isFinite(Date.parse(activity.timestamp)))
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
     .slice(0, 5);
 

@@ -101,3 +101,22 @@ it('requires every checklist document except explicitly inapplicable employment 
   expect(checklist.find((item: any) => item.key === 'passport')).toEqual({ key: 'passport', label: 'Passport', confirmed: true });
   expect(checklist.find((item: any) => item.key === 'previous_experience_letters')).toMatchObject({ confirmed: false, notApplicable: true });
 });
+
+it.each(REQUIRED_DOCUMENTS)('rejects a request when $label has not been checked', async doc => {
+  (getAuthenticatedUserDoc as jest.Mock).mockResolvedValue({ ...agent, department: 'sales' });
+  const documentsChecklist = REQUIRED_DOCUMENTS.map(item => ({ key: item.key, label: item.label, confirmed: true }));
+  const input = { leadId: 'lead', clientName: 'Sample', documentsChecklist };
+  await expect(createCallRequestAction({
+    ...input, documentsChecklist: documentsChecklist.filter(item => item.key !== doc.key),
+  })).rejects.toThrow(doc.label);
+  await expect(createCallRequestAction({
+    ...input, documentsChecklist: documentsChecklist.map(item => item.key === doc.key ? { ...item, confirmed: false } : item),
+  })).rejects.toThrow(doc.label);
+  if (!doc.allowNotApplicable) {
+    await expect(createCallRequestAction({
+      ...input, documentsChecklist: documentsChecklist.map(item => item.key === doc.key ? { ...item, confirmed: false, notApplicable: true } : item),
+    })).rejects.toThrow(doc.label);
+  }
+  expect(db.createDocument).not.toHaveBeenCalled();
+  expect(createNotificationsForRecipients).not.toHaveBeenCalled();
+});

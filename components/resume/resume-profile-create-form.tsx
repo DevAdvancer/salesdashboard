@@ -69,7 +69,7 @@ export function ResumeProfileCreateForm({
   const [callRequests, setCallRequests] = useState(initialCallRequests);
   const [assignableUsers, setAssignableUsers] = useState(initialAssignableUsers);
 
-  const [mode, setMode] = useState<'from_call' | 'manual'>('from_call');
+  const [mode, setMode] = useState<'from_call' | 'manual'>(searchParams.get('callRequestId') || user?.role !== 'agent' ? 'from_call' : 'manual');
   const [selectedCallId, setSelectedCallId] = useState(searchParams.get('callRequestId') || '');
   const [candidateName, setCandidateName] = useState(() => {
     const initialCallId = searchParams.get('callRequestId');
@@ -167,6 +167,10 @@ export function ResumeProfileCreateForm({
       return;
     }
 
+    if (mode === 'from_call' && !selectedCallId) {
+      setError('Select a completed Sales call.');
+      return;
+    }
     setSaving(true);
     setError(null);
 
@@ -621,7 +625,8 @@ export function ResumeProfileCreateForm({
             <div>
               <label className={LABEL_CLASS}>Assign To</label>
               <CrmSelect
-                value={assignedToId}
+                value={user?.role === 'agent' ? user.$id : assignedToId}
+                disabled={user?.role === 'agent'}
                 onChange={(e) => setAssignedToId(e.target.value)}
                 className={INPUT_CLASS}
               >

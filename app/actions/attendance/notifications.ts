@@ -1,11 +1,12 @@
 "use server";
-import { ID, Permission, Query, Role } from "node-appwrite";
+import { Query } from "node-appwrite";
 import { createAdminClient } from "@/lib/server/appwrite";
 import { assertAuthenticatedUserId, getAuthenticatedUserDoc } from "@/lib/server/current-user";
 import { COLLECTIONS, DATABASE_ID } from "@/lib/constants/appwrite";
-import type { AttendanceRecord, Department, LinkedinAccount, User } from "@/lib/types";
+import type { AttendanceRecord, Department, User } from "@/lib/types";
 import { createNotificationRecord, createNotificationsForRecipients } from "@/lib/server/notifications";
-import { getEtDateKey, isAttendanceAdminLikeReadRole, isAttendanceAdminWriteRole, normalizeDepartment, matchesDepartmentScope, getEtHour, assertDateKey, dateKeyToUtcDate, utcDateToDateKey, addDaysUtc, buildInclusiveDateKeys, getIsoWeekStartDateKey, getMonthStartDateKey, getMonthEndDateKey, logAuditAction, getAttendanceDoc, upsertAttendanceDoc, getActiveLinkedinAccountsForUser, getActiveLinkedinAccountsForUsers, formatLinkedinAccountsForNotification } from "./shared";
+import { notifyResumeTeamAbsences } from "./resume-notifications";
+import { getEtDateKey, isAttendanceAdminWriteRole, isResumeSeniorLead, matchesDepartmentScope, getEtHour, getAttendanceDoc, upsertAttendanceDoc, getActiveLinkedinAccountsForUsers, formatLinkedinAccountsForNotification } from "./shared";
 
 
 export async function checkAndNotifyMyTeamAbsencesAction(input: {
@@ -25,6 +26,10 @@ export async function checkAndNotifyMyTeamAbsencesAction(input: {
     }
 
     const { databases } = await createAdminClient();
+    if (user.department === 'resume') {
+      const result = await notifyResumeTeamAbsences(databases, user, now);
+      return { dateKey, notified: result.agentAbsentNotified };
+    }
     const teamLeadAttendance = await getAttendanceDoc(databases, {
             dateKey,
             userId: user.$id,
@@ -33,11 +38,11 @@ export async function checkAndNotifyMyTeamAbsencesAction(input: {
     const agentsResponse = await databases.listDocuments(DATABASE_ID, COLLECTIONS.USERS, [
             Query.equal("role", ["agent", "lead_generation"]),
             Query.equal("teamLeadId", user.$id),
-            Query.select(["$id", "name", "isActive"]),
+            Query.select(["$id", "name", "isActive", "department"]),
             Query.limit(2000),
           ]);
     const agents = (agentsResponse.documents as unknown as User[]).filter(
-            (agent) => (agent as unknown as { isActive?: unknown }).isActive !== false,
+            agent => agent.isActive !== false && matchesDepartmentScope(agent, 'sales'),
           );
     if (agents.length === 0) {
     return { dateKey, notified: 0 };
@@ -100,15 +105,22 @@ export async function checkAndNotifyAdminAttendanceEscalationsAction(input: {
     }) {
     await assertAuthenticatedUserId(input.currentUserId);
     const user = await getAuthenticatedUserDoc();
-    if (!isAttendanceAdminWriteRole(user.role)) {
-    return { dateKey: getEtDateKey(new Date()), teamLeadAbsentNotified: 0, agentAbsentNotified: 0, agentEscalated: 0 };
-    }
-
     const now = new Date();
     const dateKey = getEtDateKey(now);
+    if (input.departmentScope === 'resume' && (isResumeSeniorLead(user) || isAttendanceAdminWriteRole(user.role))) {
+      const { databases } = await createAdminClient();
+      return notifyResumeTeamAbsences(databases, user, now);
+    }
+    if (!isAttendanceAdminWriteRole(user.role)) {
+    return { dateKey, teamLeadAbsentNotified: 0, agentAbsentNotified: 0, agentEscalated: 0 };
+    }
+
+    const resume = input.departmentScope === 'all'
+      ? await notifyResumeTeamAbsences((await createAdminClient()).databases, user, now)
+      : { dateKey, teamLeadAbsentNotified: 0, agentAbsentNotified: 0, agentEscalated: 0 };
     const hour = getEtHour(now);
     if (hour !== 10) {
-    return { dateKey, teamLeadAbsentNotified: 0, agentAbsentNotified: 0, agentEscalated: 0 };
+    return resume;
     }
 
     const { databases } = await createAdminClient();
@@ -130,7 +142,7 @@ export async function checkAndNotifyAdminAttendanceEscalationsAction(input: {
     const adminRecipientIds = adminUsers.map((a) => a.$id);
     const teamLeads = (teamLeadsResponse.documents as unknown as User[]).filter(
             (teamLead) => (teamLead as unknown as { isActive?: unknown }).isActive !== false,
-          ).filter((teamLead) => matchesDepartmentScope(teamLead, input.departmentScope ?? "sales"));
+          ).filter((teamLead) => matchesDepartmentScope(teamLead, 'sales'));
     let teamLeadAbsentNotified = 0;
     let agentAbsentNotified = 0;
     let agentEscalated = 0;
@@ -153,7 +165,7 @@ export async function checkAndNotifyAdminAttendanceEscalationsAction(input: {
           ]);
     const agents = (agentsResponse.documents as unknown as User[]).filter(
             (agent) => (agent as unknown as { isActive?: unknown }).isActive !== false,
-          ).filter((agent) => matchesDepartmentScope(agent, input.departmentScope ?? "sales"));
+          ).filter((agent) => matchesDepartmentScope(agent, 'sales'));
     const agentsByTeamLeadId = new Map<string, User[]>();
     for (const agent of agents) {
     if (!agent.teamLeadId) continue;
@@ -316,7 +328,8 @@ export async function checkAndNotifyAdminAttendanceEscalationsAction(input: {
     if (escalateAgentJobs.length > 0) {
       const details = escalateAgentJobs.map(job => {
         const accounts = accountsByUserId.get(job.agentId) ?? [];
-        return `${job.agentName} (TL: ${job.teamLeadName}) [${formatLinkedinAccountsForNotification(accounts)}]`;
+        const agent = `${job.agentName} (TL: ${job.teamLeadName})`;
+        return `${agent} [${formatLinkedinAccountsForNotification(accounts)}]`;
       });
       await createNotificationsForRecipients(databases, adminRecipientIds, {
         type: "ATTENDANCE_UNASSIGNED",
@@ -338,5 +351,6 @@ export async function checkAndNotifyAdminAttendanceEscalationsAction(input: {
       });
     }
 
-    return { dateKey, teamLeadAbsentNotified, agentAbsentNotified, agentEscalated };
+    return { dateKey, teamLeadAbsentNotified: teamLeadAbsentNotified + resume.teamLeadAbsentNotified,
+      agentAbsentNotified: agentAbsentNotified + resume.agentAbsentNotified, agentEscalated };
 }

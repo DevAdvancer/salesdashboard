@@ -15,6 +15,9 @@ import { getUsersByIds } from '@/lib/services/user-service';
 import { sendLinkedinWithdrawalReport, withdrawLinkedinRequestsForAgent } from '@/lib/server/linkedin-auto-withdraw';
 import {
     countRemainingHandoffLeads,
+    countRemainingResumeProfiles,
+    findCompletedResumeHandoffIds,
+    handoffDeactivatedUserProfiles,
     findCompletedUserHandoffIds,
     getPendingLinkedinHandoffIds,
     handoffDeactivatedUserLeads,
@@ -23,6 +26,7 @@ import {
 import { canDeactivateUser, type HandoffUser } from '@/lib/utils/user-deactivation';
 import { withLinkedinProfileLock } from '@/lib/server/linkedin-lead-protection';
 import { clearCrmIdentityCache } from '@/lib/server/crm-identity-cache';
+import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
 import { canSetUserPassword, MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from '@/lib/utils/password-reset-policy';
 import { CRM_IMPERSONATION_COOKIE } from '@/lib/utils/crm-impersonation';
@@ -349,6 +353,8 @@ export async function createTeamLeadAction(input: CreateTeamLeadInput & { curren
     if (!isRoleAllowedInDepartment(role, department ?? 'sales')) {
         throw new Error(RESUME_ONLY_ROLE_ERROR);
     }
+    const reportingSeniorId = role === 'team_lead' && department === 'resume'
+        && callerDoc.role === 'senior_tl' && callerDoc.department === 'resume' ? callerDoc.$id : null;
     const branchMembership = normalizeUserBranches(branchIds, primaryBranchId);
     const { users, databases } = await createAdminClient();
     const userId = ID.unique();
@@ -370,7 +376,7 @@ export async function createTeamLeadAction(input: CreateTeamLeadInput & { curren
                 name,
                 email,
                 role: role,
-                teamLeadId: null,
+                teamLeadId: reportingSeniorId,
                 isActive: true,
                 ...branchMembership,
                 ...(department ? { department } : {}),
@@ -798,7 +804,7 @@ export async function previewUserDeactivationAction(input: { userId: string; cur
         recipients: plan.recipients.map(({ $id, name, role }) => ({ $id, name, role })),
         openLeads: plan.leads.filter(lead => !lead.isClosed).length,
         closedLeads: plan.leads.filter(lead => lead.isClosed).length,
-        requests: plan.requests.length, accounts: plan.accounts.length };
+        requests: plan.requests.length, accounts: plan.accounts.length, resumeProfiles: plan.profiles.length };
 }
 
 export async function getCompletedUserHandoffsAction(userIds: string[]): Promise<string[]> {
@@ -813,7 +819,11 @@ export async function getCompletedUserHandoffsAction(userIds: string[]): Promise
         Query.equal('$id', userIds), Query.equal('isActive', false), Query.limit(userIds.length),
     ]);
     const targets = (documents as unknown as HandoffUser[]).filter(target => canDeactivateUser(actor, target));
-    return findCompletedUserHandoffIds(databases, targets.map(target => target.$id));
+    const [sales, resume] = await Promise.all([
+        findCompletedUserHandoffIds(databases, targets.filter(target => target.department !== 'resume').map(target => target.$id)),
+        findCompletedResumeHandoffIds(databases, targets.filter(target => target.department === 'resume').map(target => target.$id)),
+    ]);
+    return [...sales, ...resume];
 }
 
 export async function setAgentActiveAction(input: {
@@ -863,6 +873,8 @@ export async function setAgentActiveAction(input: {
             throw new Error('The handoff preview changed. Review a fresh preview before inactivating.');
         }
         let leadsTransferred = 0;
+        let profilesTransferred = 0;
+        let remainingProfiles = 0;
         let linkedinWithdrawn = 0;
         let withdrawalErrors = 0;
         let reportEmailSent = false;
@@ -907,31 +919,38 @@ export async function setAgentActiveAction(input: {
                 // Login is disabled first. Failures leave a visible, retryable handoff
                 // instead of reporting a successful deactivation with stranded leads.
                 try {
-                    for (const accountDoc of plan.accounts) {
-                        if (accountDoc.isActive === false) continue;
-                        await databases.updateDocument(DATABASE_ID, COLLECTIONS.LINKEDIN_ACCOUNTS,
-                            accountDoc.$id, { isActive: false });
-                    }
-                    const now = new Date();
-                    databases.clearReadCacheForCollection(COLLECTIONS.LINKEDIN_REQUESTS);
-                    const result = await withdrawLinkedinRequestsForAgent(databases,
-                        { $id: targetUserDoc.$id, name: String(targetUserDoc.name ?? userId) }, now,
-                        plan.accounts.map(account => account.$id));
-                    linkedinWithdrawn = result.withdrawn.length;
-                    withdrawalErrors = result.errors.length;
-                    if (withdrawalErrors) throw new Error(`${withdrawalErrors} LinkedIn withdrawals failed.`);
-                    // Keep each request short. The dialog continues with fresh previews
-                    // of the remaining records under the same confirmed recipient.
-                    leadsTransferred = await handoffDeactivatedUserLeads(plan, 10);
-                    try {
-                        const report = await sendLinkedinWithdrawalReport(databases, result.withdrawn, now);
-                        reportEmailSent = report.emailSent;
-                        reportRecipientCount = report.recipientCount;
-                    } catch (error) { logger.error({ error, userId }, 'Withdrawal report delivery failed'); }
+                    if (plan.resume) {
+                        profilesTransferred = await handoffDeactivatedUserProfiles(databases, plan, 10);
+                        remainingProfiles = await countRemainingResumeProfiles(databases, userId);
+                        revalidatePath('/resume');
+                        revalidatePath('/resume-marketing');
+                    } else {
+                        for (const accountDoc of plan.accounts) {
+                            if (accountDoc.isActive === false) continue;
+                            await databases.updateDocument(DATABASE_ID, COLLECTIONS.LINKEDIN_ACCOUNTS,
+                                accountDoc.$id, { isActive: false });
+                        }
+                        const now = new Date();
+                        databases.clearReadCacheForCollection(COLLECTIONS.LINKEDIN_REQUESTS);
+                        const result = await withdrawLinkedinRequestsForAgent(databases,
+                            { $id: targetUserDoc.$id, name: String(targetUserDoc.name ?? userId) }, now,
+                            plan.accounts.map(account => account.$id));
+                        linkedinWithdrawn = result.withdrawn.length;
+                        withdrawalErrors = result.errors.length;
+                        if (withdrawalErrors) throw new Error(`${withdrawalErrors} LinkedIn withdrawals failed.`);
+                        // Keep each request short. The dialog continues with fresh previews
+                        // of the remaining records under the same confirmed recipient.
+                        leadsTransferred = await handoffDeactivatedUserLeads(plan, 10);
+                        try {
+                            const report = await sendLinkedinWithdrawalReport(databases, result.withdrawn, now);
+                            reportEmailSent = report.emailSent;
+                            reportRecipientCount = report.recipientCount;
+                        } catch (error) { logger.error({ error, userId }, 'Withdrawal report delivery failed'); }
 
-                    remainingLeads = await countRemainingHandoffLeads(databases, userId);
-                    if (remainingLeads === 0 && (await getPendingLinkedinHandoffIds(databases, [userId])).has(userId)) {
-                        throw new Error('LinkedIn accounts or requests still need to be processed.');
+                        remainingLeads = await countRemainingHandoffLeads(databases, userId);
+                        if (remainingLeads === 0 && (await getPendingLinkedinHandoffIds(databases, [userId])).has(userId)) {
+                            throw new Error('LinkedIn accounts or requests still need to be processed.');
+                        }
                     }
                 } catch (error) {
                     throw new Error(`Login is disabled. Handoff is incomplete: ${getErrorMessage(error)} Use Complete handoff on the inactive user to retry.`);
@@ -945,14 +964,14 @@ export async function setAgentActiveAction(input: {
                 callerDoc.name,
                 userId,
                 targetUserDoc.role,
-                { isActive, recipientId: plan?.recipient?.$id, leadsTransferred, linkedinWithdrawn }
+                { isActive, recipientId: plan?.recipient?.$id, leadsTransferred, profilesTransferred, linkedinWithdrawn }
             );
 
             // Inactivating a user affects which leads they're visible for.
             invalidateDepartmentScopedUserIds();
             databases.clearReadCacheForCollection(COLLECTIONS.LEADS);
 
-            return { success: true, leadsTransferred, remainingLeads, linkedinWithdrawn, withdrawalErrors, reportEmailSent, reportRecipientCount };
+            return { success: true, leadsTransferred, remainingLeads, profilesTransferred, remainingProfiles, linkedinWithdrawn, withdrawalErrors, reportEmailSent, reportRecipientCount };
         } catch (error: unknown) {
             invalidateDepartmentScopedUserIds();
             console.error("Agent active status update failed", error);

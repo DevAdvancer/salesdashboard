@@ -19,6 +19,37 @@ export function isAttendanceAdminLikeReadRole(role: User["role"]) {
     return role === "admin" || role === "developer" || role === "monitor" || role === "operations";
 }
 
+export function isResumeSeniorLead(user: Pick<User, 'role' | 'department'>) {
+    return user.role === 'senior_tl' && user.department === 'resume';
+}
+
+type AttendanceUserReads = Pick<Awaited<ReturnType<typeof createAdminClient>>['databases'], 'getDocument'>;
+
+export function canManageAttendance(user: Pick<User, 'role' | 'department'>) {
+    return isAttendanceAdminWriteRole(user.role) || isResumeSeniorLead(user);
+}
+
+function isReportingResumeLead(user: User, lead: Pick<User, 'department' | 'role' | 'teamLeadId' | 'isActive'>) {
+    return lead.department === 'resume' && lead.role === 'team_lead' && lead.teamLeadId === user.$id && lead.isActive !== false;
+}
+
+export async function assertAttendanceTeamRead(databases: AttendanceUserReads, user: User, teamLeadId: string) {
+    if (!isResumeSeniorLead(user)) return;
+    const lead = await databases.getDocument(DATABASE_ID, COLLECTIONS.USERS, teamLeadId) as unknown as User;
+    if (!isReportingResumeLead(user, lead)) throw new Error('Unauthorized');
+}
+
+export async function assertResumeSeniorAttendanceTarget(databases: AttendanceUserReads, user: User, target: User) {
+    if (!isResumeSeniorLead(user)) return;
+    if (target.department !== 'resume') throw new Error('Unauthorized');
+    if (target.role === 'team_lead' && isReportingResumeLead(user, target)) return;
+    if ((target.role === 'agent' || target.role === 'lead_generation') && target.teamLeadId) {
+        await assertAttendanceTeamRead(databases, user, target.teamLeadId);
+        return;
+    }
+    throw new Error('Unauthorized');
+}
+
 export function isAttendanceAdminWriteRole(role: User["role"]) {
     return role === "admin" || role === "operations";
 }
@@ -149,6 +180,7 @@ export async function upsertAttendanceDoc(databases: Awaited<ReturnType<typeof c
       teamLeadId: string | null;
       patch: Partial<Omit<AttendanceRecord, "$id">>;
       existing?: AttendanceRecord | null;
+      createId?: string;
     }) {
     const existing = input.existing === undefined
             ? await getAttendanceDoc(databases, {
@@ -180,7 +212,7 @@ export async function upsertAttendanceDoc(databases: Awaited<ReturnType<typeof c
     const created = await databases.createDocument(
             DATABASE_ID,
             COLLECTIONS.ATTENDANCE,
-            ID.unique(),
+            input.createId ?? ID.unique(),
             {
               dateKey: input.dateKey,
               userId: input.userId,

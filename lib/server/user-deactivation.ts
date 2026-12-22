@@ -4,7 +4,7 @@ import { createAdminClient } from '@/lib/server/appwrite';
 import { listAllDocuments } from '@/lib/server/appwrite-pagination';
 import { COLLECTIONS, DATABASE_ID } from '@/lib/constants/appwrite';
 import { canDeactivateUser, canReceiveDeactivationHandoff, type HandoffUser } from '@/lib/utils/user-deactivation';
-import type { Lead, LinkedinAccount } from '@/lib/types';
+import type { Lead, LinkedinAccount, ResumeProfile } from '@/lib/types';
 import { parseLeadHistory } from '@/lib/utils/lead-history-snapshot';
 import { listDeactivationLinkedinRequests } from '@/lib/server/deactivation-linkedin-requests';
 
@@ -44,6 +44,23 @@ export async function getPendingLinkedinHandoffIds(databases: Database, userIds:
   return pendingIds;
 }
 
+export async function findCompletedResumeHandoffIds(databases: Database, userIds: string[]) {
+  if (!userIds.length) return [];
+  const profiles = await listAllDocuments<Pick<ResumeProfile, 'assignedToId'>>({
+    databases: databases.uncachedReads, databaseId: DATABASE_ID, collectionId: COLLECTIONS.RESUME_PROFILES,
+    queries: [Query.equal('assignedToId', userIds), Query.select(['$id', 'assignedToId'])],
+    requireComplete: true,
+  });
+  const hasProfiles = new Set(profiles.map(profile => profile.assignedToId));
+  return userIds.filter(id => !hasProfiles.has(id));
+}
+
+export async function countRemainingResumeProfiles(databases: Database, userId: string) {
+  const { total } = await databases.uncachedReads.listDocuments(DATABASE_ID, COLLECTIONS.RESUME_PROFILES,
+    [Query.equal('assignedToId', userId), Query.limit(1), Query.select(['$id'])]);
+  return total;
+}
+
 export async function findCompletedUserHandoffIds(databases: Database, userIds: string[]) {
   if (!userIds.length) return [];
   const leads = await listAllDocuments<Pick<Lead, '$id' | 'ownerId' | 'assignedToId'>>({
@@ -68,21 +85,28 @@ export async function planUserDeactivation(databases: Database, actorId: string,
   const list = <T>(collectionId: string, queries: string[]) => listAllDocuments<T>({
     databases, databaseId: DATABASE_ID, collectionId, queries, requireComplete: true,
   });
-  const leads = await list<Lead>(COLLECTIONS.LEADS, [deactivationLeadScope(sourceId)]);
-  const accounts = await list<LinkedinAccount>(COLLECTIONS.LINKEDIN_ACCOUNTS, [Query.equal('assignedUserId', sourceId)]);
-  const requests = await listDeactivationLinkedinRequests(databases, sourceId, accounts.map(account => account.$id));
+  const resume = source.department === 'resume';
+  const leads = resume ? [] : await list<Lead>(COLLECTIONS.LEADS, [deactivationLeadScope(sourceId)]);
+  const accounts = resume ? [] : await list<LinkedinAccount>(COLLECTIONS.LINKEDIN_ACCOUNTS, [Query.equal('assignedUserId', sourceId)]);
+  const requests = resume ? [] : await listDeactivationLinkedinRequests(databases, sourceId, accounts.map(account => account.$id));
+  const profiles = resume ? await listAllDocuments<Pick<ResumeProfile, '$id' | '$updatedAt'>>({
+    databases: databases.uncachedReads, databaseId: DATABASE_ID, collectionId: COLLECTIONS.RESUME_PROFILES,
+    queries: [Query.equal('assignedToId', sourceId), Query.select(['$id', '$updatedAt'])],
+    requireComplete: true,
+  }) : [];
   const recipients = (await list<HandoffUser>(COLLECTIONS.USERS, []))
     .filter(candidate => canReceiveDeactivationHandoff(actor, source, candidate));
   const recipient = recipients.find(candidate => candidate.$id === (recipientId || actorId))
     || (!recipientId ? recipients[0] : undefined);
+  if (profiles.length && !recipient) throw new Error('Choose an active Resume user to receive all profiles.');
   if (leads.length && !recipient) throw new Error('Choose an active Sales user to receive all leads.');
   if (recipientId && !recipient) throw new Error('Permission denied: Invalid handoff recipient.');
   // Bind the confirmation to the exact records and recipient, including closed leads.
   const fingerprint = (rows: Array<{ $id: string; $updatedAt?: string }>) =>
     rows.map(row => [row.$id, row.$updatedAt]).sort((a, b) => a[0]!.localeCompare(b[0]!));
   const hash = createHash('sha256').update(JSON.stringify({ actor, source, recipient,
-    leads: fingerprint(leads), accounts: fingerprint(accounts), requests: fingerprint(requests) })).digest('hex');
-  return { actor, source, recipient, recipients, leads, accounts, requests, hash };
+    leads: fingerprint(leads), accounts: fingerprint(accounts), requests: fingerprint(requests), profiles: fingerprint(profiles) })).digest('hex');
+  return { actor, source, recipient, recipients, leads, accounts, requests, profiles, resume, hash };
 }
 
 export async function handoffDeactivatedUserLeads(plan: Awaited<ReturnType<typeof planUserDeactivation>>, maxLeads = plan.leads.length) {
@@ -132,6 +156,27 @@ export async function handoffDeactivatedUserLeads(plan: Awaited<ReturnType<typeo
       ownerId: recipient.$id, assignedToId: recipient.$id,
       data: JSON.stringify({ ...data, creatorId, creatorName: creatorName || names[creatorId!], creatorAttribution, deactivationHandoff: handoff }),
     }, [...new Set([...(lead.$permissions || []).filter(p => p.startsWith('read(')), Permission.read(Role.user(recipient.$id))])]);
+    transferred++;
+  }
+  return transferred;
+}
+
+export async function handoffDeactivatedUserProfiles(
+  databases: Database, plan: Awaited<ReturnType<typeof planUserDeactivation>>, limit: number,
+) {
+  const recipient = plan.recipient;
+  if (!recipient || !plan.profiles.length) return 0;
+
+  let transferred = 0;
+  for (const planned of plan.profiles.slice(0, limit)) {
+    if (!planned.$updatedAt) throw new Error('A Resume profile version is missing. Review a fresh handoff preview.');
+    const result = await databases.updateDocuments(DATABASE_ID, COLLECTIONS.RESUME_PROFILES, {
+      assignedToId: recipient.$id,
+      assignedToName: recipient.name,
+      updatedAt: new Date().toISOString(),
+    }, [Query.equal('$id', planned.$id), Query.equal('assignedToId', plan.source.$id),
+      Query.equal('$updatedAt', planned.$updatedAt)]);
+    if (result.documents.length !== 1) throw new Error('A Resume profile changed. Review a fresh handoff preview.');
     transferred++;
   }
   return transferred;

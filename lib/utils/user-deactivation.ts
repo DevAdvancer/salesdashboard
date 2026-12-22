@@ -13,7 +13,7 @@ export function canDeactivateUser(actor: HandoffUser, target: HandoffUser) {
 
 export function canReceiveDeactivationHandoff(actor: HandoffUser, source: HandoffUser, recipient: HandoffUser) {
   if (!canDeactivateUser(actor, source) || recipient.$id === source.$id || recipient.isActive === false) return false;
-  if ((source.department || 'sales') !== 'sales' || (recipient.department || 'sales') !== 'sales') return false;
+  if ((source.department || 'sales') !== (recipient.department || 'sales')) return false;
   if (!['agent', 'team_lead', 'senior_tl', 'admin', 'developer'].includes(recipient.role)) return false;
   if (['admin', 'developer'].includes(actor.role)) return true;
   return actor.role === 'senior_tl' || recipient.$id === actor.$id || recipient.teamLeadId === actor.$id;

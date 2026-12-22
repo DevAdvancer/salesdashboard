@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ProtectedRoute } from "@/components/protected-route";
 import { Button } from "@/components/ui/button";
 import { DashboardDateRange } from "@/components/dashboard/dashboard-date-range";
+import { AttendanceSelfToggle } from '@/components/attendance-self-toggle';
 import { NotificationBell } from "@/components/notification-bell";
 import { useCurrentMonthBounds } from '@/lib/hooks/use-current-month-bounds';
 import { reportingPeriodThroughToday } from '@/lib/utils/reporting-period';
@@ -15,6 +16,7 @@ import type { DateRange } from "@/lib/utils/dashboard-kpi";
 import { getResumeDashboardDataAction, type ResumeDashboardData } from "@/app/actions/resume-dashboard";
 import { ResumeTopMetrics } from "@/components/resume-dashboard/resume-top-metrics";
 import { ResumeKpiTable } from "@/components/resume-dashboard/resume-kpi-table";
+import { ResumeIntakeChart } from '@/components/resume-dashboard/resume-intake-chart';
 import { ResumeCharts } from "@/components/resume-dashboard/resume-charts";
 import { ResumeRecentActivity } from "@/components/resume-dashboard/resume-recent-activity";
 
@@ -101,6 +103,7 @@ function ResumeDashboardContent() {
         <div aria-hidden="true" className="holiday-garland" />
         
         <div className="flex flex-wrap items-center gap-2 self-start xl:self-auto">
+          {(user.role === 'agent' || user.role === 'team_lead') && <AttendanceSelfToggle />}
           <NotificationBell />
           <DashboardDateRange
             customMonthStart={reportingPeriod.leadsFromIso}
@@ -123,6 +126,7 @@ function ResumeDashboardContent() {
             <ResumeCharts stageDistribution={dashboardData?.stageDistribution} compliance={dashboardData?.complianceOverview} loading={loading} />
             <ResumeRecentActivity activities={dashboardData?.recentActivities} loading={loading} />
           </div>
+          <ResumeIntakeChart intake={dashboardData?.intake} loading={loading} />
           <ResumeKpiTable kpiRows={dashboardData?.kpiRows} loading={loading} />
         </>
       )}

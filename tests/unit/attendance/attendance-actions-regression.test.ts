@@ -1,5 +1,7 @@
 export {};
 
+import fc from 'fast-check';
+
 const mockAssertAuthenticatedUserId = jest.fn();
 const mockGetAuthenticatedUserDoc = jest.fn();
 const mockCreateAdminClient = jest.fn();
@@ -52,6 +54,7 @@ describe('attendance server actions', () => {
       databases: {
         listDocuments: mockListDocuments,
         getDocument: mockGetDocument,
+        uncachedReads: { getDocument: mockGetDocument },
         updateDocument: mockUpdateDocument,
         createDocument: mockCreateDocument,
       },
@@ -62,6 +65,36 @@ describe('attendance server actions', () => {
 
   afterEach(() => {
     jest.useRealTimers();
+  });
+
+  it('exempts Resume Senior TLs and limits attendance corrections to their reporting teams', async () => {
+    const senior = { $id: 'senior', name: 'Senior', role: 'senior_tl', department: 'resume' };
+    mockGetAuthenticatedUserDoc.mockResolvedValue(senior);
+    mockCreateDocument.mockResolvedValue({ present: true });
+    const { markMyselfPresentAction, markAttendancePresentByTeamLeadAction } = await import('@/app/actions/attendance/mark');
+    await expect(markMyselfPresentAction({ currentUserId: senior.$id })).rejects.toThrow('Unauthorized');
+    expect(mockCreateDocument).not.toHaveBeenCalled();
+
+    await fc.assert(fc.asyncProperty(
+      fc.constantFrom('team_lead', 'agent'), fc.constantFrom('resume', 'sales'), fc.boolean(),
+      async (role, department, reportsToSenior) => {
+        const lead = { $id: 'lead', name: 'Lead', department, role: 'team_lead',
+          teamLeadId: reportsToSenior ? senior.$id : 'other-senior' };
+        const target = role === 'team_lead' ? lead : { $id: 'agent', name: 'Agent', role, department, teamLeadId: lead.$id };
+        mockGetDocument.mockImplementation(async (_db, _collection, id) => id === target.$id ? target : lead);
+        mockCreateDocument.mockClear();
+        const action = markAttendancePresentByTeamLeadAction({
+          userId: target.$id, currentUserId: senior.$id, dateKey: '2026-07-27', remark: 'Correction',
+        });
+        if (department === 'resume' && reportsToSenior) {
+          await expect(action).resolves.toMatchObject({ present: true });
+          expect(mockCreateDocument).toHaveBeenCalled();
+        } else {
+          await expect(action).rejects.toThrow('Unauthorized');
+          expect(mockCreateDocument).not.toHaveBeenCalled();
+        }
+      },
+    ));
   });
 
   describe('markMyselfPresentAction', () => {

@@ -27,16 +27,16 @@ it('keeps the pending review available after an error', async () => {
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not save');
   expect(screen.getByText('Approve Profile')).toBeEnabled();
 });
-it('shows five unnumbered stages with their SLA and unlocks Marketing after saving Modification/Approval', async () => {
+it('shows six unnumbered stages with their SLA and unlocks Marketing after saving Modification/Approval', async () => {
   const approved = { ...profile, complianceStatus: 'approved' };
   (updateResumeProfileAction as jest.Mock).mockResolvedValue({ ...approved, stage: RESUME_PROFILE_STAGES[4] });
   render(<ResumeProfileDetail initialProfile={approved} assignableUsers={[]} />);
   fireEvent.click(screen.getByText('Edit'));
   const stages = screen.getAllByRole('radio');
-  expect(stages).toHaveLength(5);
+  expect(stages).toHaveLength(6);
   expect(stages.map(radio => radio.closest('label')?.textContent)).toEqual([
     'Tenure makingSLA · 2 hours', 'ApprovalSLA · 1 hour', 'FormattingSLA · 3 hours',
-    'SentSLA · 1 hour', 'Modification/ApprovalSLA · 24 hours',
+    'SentSLA · 1 hour', 'Modification/ApprovalSLA · 24 hours', 'StalledSLA · No SLA',
   ]);
   expect(stages[3]).toBeChecked();
   fireEvent.click(stages[4]);

@@ -115,7 +115,8 @@ function RequestCallsContent() {
     setError(null);
   };
 
-  const allConfirmed = REQUIRED_DOCUMENTS.every(d => confirmed[d.key] === 'collected' || (d.allowNotApplicable && confirmed[d.key] === 'not_applicable'));
+  const completedCount = REQUIRED_DOCUMENTS.filter(d => confirmed[d.key] === 'collected' || (d.allowNotApplicable && confirmed[d.key] === 'not_applicable')).length;
+  const allConfirmed = completedCount === REQUIRED_DOCUMENTS.length;
 
   const submit = async () => {
     if (!dialogLead || !allConfirmed || submitting) return;
@@ -273,22 +274,27 @@ function RequestCallsContent() {
               ))}
             </div>
 
-            <div className="flex shrink-0 justify-end gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setDialogLead(null)}
-                disabled={submitting}
-              >
-                Cancel
-              </Button>
-              <Button
-                type="button"
-                onClick={submit}
-                disabled={!allConfirmed || submitting}
-              >
-                {submitting ? "Sending..." : "Send request"}
-              </Button>
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+              <p role="status" className="text-sm font-medium text-muted-foreground">
+                {completedCount} of {REQUIRED_DOCUMENTS.length} documents checked
+              </p>
+              <div className="flex gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDialogLead(null)}
+                  disabled={submitting}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  onClick={submit}
+                  disabled={!allConfirmed || submitting}
+                >
+                  {submitting ? "Sending..." : "Send request"}
+                </Button>
+              </div>
             </div>
             {!allConfirmed && (
               <p className="text-[11px] text-muted-foreground text-right">

@@ -3,11 +3,11 @@
 import { useState, useEffect } from "react";
 import { ProtectedRoute } from "@/components/protected-route";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { getResumeReportsAction } from "@/app/actions/resume-reports";
 import { DashboardDateRange } from "@/components/dashboard/dashboard-date-range";
 import { getTodayEst } from "@/lib/utils/est-date";
 import { easternDayBounds } from '@/lib/utils/reporting-period';
-import { format } from "date-fns";
 import { PhoneCall, CheckCircle2, Clock } from "lucide-react";
 import type { DateRange } from "@/lib/utils/dashboard-kpi";
 
@@ -19,7 +19,7 @@ export default function ResumeReportsPage() {
   });
 
   const [loading, setLoading] = useState(false);
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<Awaited<ReturnType<typeof getResumeReportsAction>> | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -120,30 +120,39 @@ export default function ResumeReportsPage() {
           <CardContent>
             {loading ? (
               <div className="py-12 text-center text-muted-foreground animate-pulse">Loading data...</div>
-            ) : !data || data.agentReports.length === 0 ? (
-              <div className="py-12 text-center text-muted-foreground">No data found for this date range.</div>
-            ) : (
-              <div className="rounded-md border overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b bg-muted/40 font-semibold text-left">
-                      <th className="p-3">Team Member</th>
-                      <th className="p-3 text-right">Completed Calls</th>
-                      <th className="p-3 text-right">Completed Profiles</th>
-                      <th className="p-3 text-right">Avg Time Taken</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {data.agentReports.map((p: any, idx: number) => (
-                      <tr key={idx} className="hover:bg-muted/30">
-                        <td className="p-3 font-medium">{p.assignedToName}</td>
-                        <td className="p-3 text-right">{p.completedCallsCount}</td>
-                        <td className="p-3 text-right">{p.completedProfilesCount}</td>
-                        <td className="p-3 text-right font-medium">{p.avgTimingStr}</td>
-                      </tr>
+            ) : !error && data && (
+              <div className="rounded-md border">
+                <Table aria-label="Team Performance" className="min-w-[720px]">
+                  <TableHeader>
+                    <TableRow className="cursor-default bg-muted/40 hover:bg-muted/40">
+                      <TableHead scope="col">Team Member</TableHead>
+                      <TableHead scope="col" className="text-right">Completed Calls</TableHead>
+                      <TableHead scope="col" className="text-right">From Sales Calls</TableHead>
+                      <TableHead scope="col" className="text-right">Created Manually</TableHead>
+                      <TableHead scope="col" className="text-right">Completed Profiles</TableHead>
+                      <TableHead scope="col" className="text-right">Avg Time Taken</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {data.agentReports.length === 0 && (
+                      <TableRow className="cursor-default hover:bg-transparent">
+                        <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                          No data found for this date range.
+                        </TableCell>
+                      </TableRow>
+                    )}
+                    {data.agentReports.map(person => (
+                      <TableRow key={person.personId} className="cursor-default">
+                        <TableCell className="font-medium">{person.assignedToName}</TableCell>
+                        <TableCell className="text-right tabular-nums">{person.completedCallsCount}</TableCell>
+                        <TableCell className="text-right tabular-nums">{person.fromCalls}</TableCell>
+                        <TableCell className="text-right tabular-nums">{person.created}</TableCell>
+                        <TableCell className="text-right tabular-nums">{person.completedProfilesCount}</TableCell>
+                        <TableCell className="text-right tabular-nums">{person.avgTimingStr}</TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             )}
           </CardContent>

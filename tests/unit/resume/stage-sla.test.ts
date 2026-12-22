@@ -54,6 +54,13 @@ it.each([
   expect(createAdminClient).not.toHaveBeenCalled();
 });
 
+it('shows Stalled without scheduling a deadline in production', async () => {
+  expect(stageSlaLabel('Stalled')).toBe('No SLA');
+  await scheduleResumeDeadline('p', 'Stalled', startedAt);
+  expect(send).not.toHaveBeenCalled();
+  expect(validDeadline({ ...job, stage: 'Stalled', signature: 'unused' })).toBe(false);
+});
+
 it('creates one bell and sends one email per current team member across concurrent deliveries', async () => {
   await Promise.all([deliverResumeDeadline(job), deliverResumeDeadline(job)]);
   expect([...notifications.values()].map(row => row.recipientId).sort()).toEqual(['agent', 'lead', 'senior']);

@@ -17,7 +17,9 @@ function sign(job: Deadline) {
 export function validDeadline(job: SignedDeadline) {
   if (!job || typeof job.profileId !== 'string' || typeof job.startedAt !== 'string'
     || !RESUME_PROFILE_STAGES.includes(job.stage) || typeof job.signature !== 'string'
-    || !Number.isSafeInteger(job.due) || job.due !== Date.parse(job.startedAt) + RESUME_STAGE_SLA_MS[job.stage]) return false;
+    || !Number.isSafeInteger(job.due)) return false;
+  const duration = RESUME_STAGE_SLA_MS[job.stage];
+  if (duration === undefined || job.due !== Date.parse(job.startedAt) + duration) return false;
   const actual = Buffer.from(job.signature);
   const expected = Buffer.from(sign(job));
   return actual.length === expected.length && timingSafeEqual(actual, expected);
@@ -26,8 +28,9 @@ export function validDeadline(job: SignedDeadline) {
 // Publish before committing the stage. A failed save leaves a harmless job whose
 // stage timestamp cannot match. A queue outage must not leave a silently untracked SLA.
 export async function scheduleResumeDeadline(profileId: string, stage: ResumeProfileStage, startedAt: string) {
-  if (process.env.VERCEL_ENV !== 'production') return;
-  const due = Date.parse(startedAt) + RESUME_STAGE_SLA_MS[stage];
+  const duration = RESUME_STAGE_SLA_MS[stage];
+  if (duration === undefined || process.env.VERCEL_ENV !== 'production') return;
+  const due = Date.parse(startedAt) + duration;
   const job = { profileId, stage, startedAt, due };
   const signature = sign(job);
   const { send } = await import('@vercel/queue');

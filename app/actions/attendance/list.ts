@@ -5,7 +5,7 @@ import { assertAuthenticatedUserId, getAuthenticatedUserDoc } from "@/lib/server
 import { COLLECTIONS, DATABASE_ID } from "@/lib/constants/appwrite";
 import type { AttendanceRecord, Department, LinkedinAccount, User } from "@/lib/types";
 import { createNotificationRecord, createNotificationsForRecipients } from "@/lib/server/notifications";
-import { getEtDateKey, isAttendanceAdminLikeReadRole, isAttendanceAdminWriteRole, normalizeDepartment, matchesDepartmentScope, getEtHour, assertDateKey, dateKeyToUtcDate, utcDateToDateKey, addDaysUtc, buildInclusiveDateKeys, getIsoWeekStartDateKey, getMonthStartDateKey, getMonthEndDateKey, logAuditAction, getAttendanceDoc, upsertAttendanceDoc, getActiveLinkedinAccountsForUser, getActiveLinkedinAccountsForUsers, formatLinkedinAccountsForNotification } from "./shared";
+import { assertAttendanceTeamRead, isResumeSeniorLead, getEtDateKey, isAttendanceAdminLikeReadRole, isAttendanceAdminWriteRole, normalizeDepartment, matchesDepartmentScope, getEtHour, assertDateKey, dateKeyToUtcDate, utcDateToDateKey, addDaysUtc, buildInclusiveDateKeys, getIsoWeekStartDateKey, getMonthStartDateKey, getMonthEndDateKey, logAuditAction, getAttendanceDoc, upsertAttendanceDoc, getActiveLinkedinAccountsForUser, getActiveLinkedinAccountsForUsers, formatLinkedinAccountsForNotification } from "./shared";
 
 
 export async function listMyTeamAttendanceAction(input: {
@@ -17,7 +17,7 @@ export async function listMyTeamAttendanceAction(input: {
     const user = await getAuthenticatedUserDoc();
     const effectiveTeamLeadId = user.role === "team_lead"
               ? user.$id
-              : isAttendanceAdminLikeReadRole(user.role)
+              : (isAttendanceAdminLikeReadRole(user.role) || isResumeSeniorLead(user))
                 ? (input.teamLeadId ?? "")
                 : "";
     if (!effectiveTeamLeadId) {
@@ -27,6 +27,7 @@ export async function listMyTeamAttendanceAction(input: {
     const now = new Date();
     const dateKey = input.dateKey ? assertDateKey(input.dateKey) : getEtDateKey(now);
     const { databases } = await createAdminClient();
+    await assertAttendanceTeamRead(databases.uncachedReads, user, effectiveTeamLeadId);
     const teamLeadDoc = effectiveTeamLeadId === user.$id ? user : (await databases.getDocument(
             DATABASE_ID,
             COLLECTIONS.USERS,
@@ -39,11 +40,11 @@ export async function listMyTeamAttendanceAction(input: {
     const agentsResponse = await databases.listDocuments(DATABASE_ID, COLLECTIONS.USERS, [
             Query.equal("role", ["agent", "lead_generation"]),
             Query.equal("teamLeadId", effectiveTeamLeadId),
-            Query.select(["$id", "name", "isActive"]),
+            Query.select(["$id", "name", "isActive", "department"]),
             Query.limit(2000),
           ]);
     const agents = (agentsResponse.documents as unknown as User[])
-            .filter((agent) => (agent as unknown as { isActive?: unknown }).isActive !== false)
+            .filter(agent => agent.isActive !== false && matchesDepartmentScope(agent, normalizeDepartment(teamLeadDoc.department)))
             .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
     const agentIds = agents.map((a) => a.$id);
     agentIds.push(effectiveTeamLeadId);
@@ -53,7 +54,7 @@ export async function listMyTeamAttendanceAction(input: {
             Query.equal("userId", agentIds),
             Query.select(["userId", "present", "presentAt", "absentNotifiedAt", "presentWithDelegateFlag", "delegateUserId"]),
             Query.limit(2000),
-          ]), getActiveLinkedinAccountsForUsers(databases, agents.map(agent => agent.$id))]);
+          ]), getActiveLinkedinAccountsForUsers(databases, agents.filter(agent => agent.department !== 'resume').map(agent => agent.$id))]);
     const attendanceDocs = attendanceResponse.documents as unknown as AttendanceRecord[];
     const attendanceByUserId = new Map<string, AttendanceRecord>();
     attendanceDocs.forEach((doc) => attendanceByUserId.set(doc.userId, doc));
@@ -116,7 +117,8 @@ export async function listTeamLeadsAttendanceForAdminAction(input: {
     }) {
     await assertAuthenticatedUserId(input.currentUserId);
     const user = await getAuthenticatedUserDoc();
-    if (!isAttendanceAdminLikeReadRole(user.role)) {
+    const isResumeSenior = isResumeSeniorLead(user);
+    if (!isAttendanceAdminLikeReadRole(user.role) && !isResumeSenior) {
     throw new Error("Unauthorized");
     }
 
@@ -125,12 +127,13 @@ export async function listTeamLeadsAttendanceForAdminAction(input: {
     const { databases } = await createAdminClient();
     const teamLeadsResponse = await databases.listDocuments(DATABASE_ID, COLLECTIONS.USERS, [
             Query.equal("role", "team_lead"),
+            ...(isResumeSenior ? [Query.equal('teamLeadId', user.$id)] : []),
             Query.select(["$id", "name", "isActive", "department"]),
             Query.limit(2000),
           ]);
     const teamLeads = (teamLeadsResponse.documents as unknown as User[])
             .filter((teamLead) => (teamLead as unknown as { isActive?: unknown }).isActive !== false)
-            .filter((teamLead) => matchesDepartmentScope(teamLead, input.departmentScope ?? "sales"))
+            .filter((teamLead) => matchesDepartmentScope(teamLead, isResumeSenior ? 'resume' : input.departmentScope ?? 'sales'))
             .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
     const teamLeadIds = teamLeads.map((t) => t.$id);
     const attendanceResponse = teamLeadIds.length > 0

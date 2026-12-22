@@ -3,7 +3,9 @@
 import { createAdminClient } from "@/lib/server/appwrite";
 import { getAuthenticatedUserDoc } from "@/lib/server/current-user";
 import { COLLECTIONS, DATABASE_ID } from "@/lib/constants/appwrite";
-import { Query } from "node-appwrite";
+import { Query, type Models } from "node-appwrite";
+import { getResumeIntake, resumeReportUserIds, type ResumeIntakeRow } from '@/lib/server/resume-report-scope';
+import type { CallRequest, ResumeProfile } from '@/lib/types';
 import { differenceInMinutes } from "date-fns";
 
 export async function getResumeReportsAction(startDateIso: string, endDateIso: string) {
@@ -16,24 +18,11 @@ export async function getResumeReportsAction(startDateIso: string, endDateIso: s
 
   const { databases } = await createAdminClient();
 
-  let assignedToIds: string[] | null = null;
-  if (actor.role === 'agent') {
-    assignedToIds = [actor.$id];
-  } else if (actor.role === 'team_lead') {
-    const allUsersRes = await databases.listDocuments(
-      DATABASE_ID,
-      COLLECTIONS.USERS,
-      [Query.equal('teamLeadId', actor.$id), Query.select(['$id', 'teamLeadId']), Query.limit(1000)]
-    );
-    const teamIds = allUsersRes.documents
-      .filter((u: any) => u.teamLeadId === actor.$id || u.$id === actor.$id)
-      .map((u: any) => u.$id);
-    assignedToIds = [...new Set([...teamIds, actor.$id])];
-  }
+  const assignedToIds = await resumeReportUserIds(databases, actor);
 
   const callsQueries: string[] = [
     Query.equal('status', 'call_done'),
-    Query.select(['$id', 'assignedToName']),
+    Query.select(['$id', 'assignedToId', 'assignedToName']),
     Query.greaterThanEqual('updatedAt', startDateIso),
     Query.lessThanEqual('updatedAt', endDateIso),
     Query.limit(1000)
@@ -46,7 +35,7 @@ export async function getResumeReportsAction(startDateIso: string, endDateIso: s
 
   const profilesQueries: string[] = [
     Query.equal('movedToMarketing', true),
-    Query.select(['$id', 'assignedToName', 'complianceApprovedAt', 'marketingMovedAt']),
+    Query.select(['$id', 'assignedToId', 'assignedToName', 'complianceApprovedAt', 'marketingMovedAt']),
     Query.greaterThanEqual('marketingMovedAt', startDateIso),
     Query.lessThanEqual('marketingMovedAt', endDateIso),
     Query.limit(1000)
@@ -56,37 +45,47 @@ export async function getResumeReportsAction(startDateIso: string, endDateIso: s
   }
 
   // Completed Profiles (movedToMarketing === true AND marketingMovedAt in range)
-  const [completedCallsRes, completedProfilesRes] = await Promise.all([
-    databases.listDocuments(DATABASE_ID, COLLECTIONS.CALL_REQUESTS, callsQueries),
-    databases.listDocuments(DATABASE_ID, COLLECTIONS.RESUME_PROFILES, profilesQueries),
+  const [completedCallsRes, completedProfilesRes, intake] = await Promise.all([
+    databases.listDocuments<Models.Document & Pick<CallRequest, 'assignedToId' | 'assignedToName'>>(
+      DATABASE_ID, COLLECTIONS.CALL_REQUESTS, callsQueries,
+    ),
+    databases.listDocuments<Models.Document & Pick<ResumeProfile, 'assignedToId' | 'assignedToName' | 'complianceApprovedAt' | 'marketingMovedAt'>>(
+      DATABASE_ID, COLLECTIONS.RESUME_PROFILES, profilesQueries,
+    ),
+    getResumeIntake(databases, assignedToIds, startDateIso, endDateIso),
   ]);
 
   let totalMinutes = 0;
   let countWithTiming = 0;
 
-  // Group by agent name
-  const agentStats = new Map<string, {
+  type AgentStats = ResumeIntakeRow & {
     completedCallsCount: number;
     completedProfilesCount: number;
     totalMinutes: number;
     countWithTiming: number;
-  }>();
+  };
+  const emptyMetrics = { completedCallsCount: 0, completedProfilesCount: 0, totalMinutes: 0, countWithTiming: 0 };
+  const agentStats = new Map(intake.people.map(person => [person.personId, { ...person, ...emptyMetrics }]));
 
-  completedCallsRes.documents.forEach((doc: any) => {
-    const name = doc.assignedToName || 'Unassigned';
-    if (!agentStats.has(name)) {
-      agentStats.set(name, { completedCallsCount: 0, completedProfilesCount: 0, totalMinutes: 0, countWithTiming: 0 });
+  function statsForAssignee(doc: Pick<ResumeProfile, 'assignedToId' | 'assignedToName'>): AgentStats {
+    const personId = doc.assignedToId || (doc.assignedToName ? `legacy-name:${doc.assignedToName}` : 'unassigned');
+    const existing = agentStats.get(personId);
+    if (existing) {
+      if (existing.name === 'Name unavailable' && doc.assignedToName) existing.name = doc.assignedToName;
+      return existing;
     }
-    agentStats.get(name)!.completedCallsCount++;
+    const name = doc.assignedToName || (doc.assignedToId ? 'Name unavailable' : 'Unassigned');
+    const stats = { personId, name, fromCalls: 0, created: 0, ...emptyMetrics };
+    agentStats.set(personId, stats);
+    return stats;
+  }
+
+  completedCallsRes.documents.forEach(doc => {
+    statsForAssignee(doc).completedCallsCount++;
   });
 
-  completedProfilesRes.documents.forEach((doc: any) => {
-    const name = doc.assignedToName || 'Unassigned';
-    if (!agentStats.has(name)) {
-      agentStats.set(name, { completedCallsCount: 0, completedProfilesCount: 0, totalMinutes: 0, countWithTiming: 0 });
-    }
-    
-    const stats = agentStats.get(name)!;
+  completedProfilesRes.documents.forEach(doc => {
+    const stats = statsForAssignee(doc);
     stats.completedProfilesCount++;
 
     if (doc.complianceApprovedAt && doc.marketingMovedAt) {
@@ -100,14 +99,17 @@ export async function getResumeReportsAction(startDateIso: string, endDateIso: s
     }
   });
 
-  const agentReports = Array.from(agentStats.entries()).map(([assignedToName, stats]) => {
+  const agentReports = Array.from(agentStats.values()).map(stats => {
     const avgMinutes = stats.countWithTiming > 0 ? Math.floor(stats.totalMinutes / stats.countWithTiming) : 0;
     const avgHours = Math.floor(avgMinutes / 60);
     const avgMins = avgMinutes % 60;
     const avgTimingStr = stats.countWithTiming > 0 ? `${avgHours}h ${avgMins}m` : "N/A";
 
     return {
-      assignedToName,
+      personId: stats.personId,
+      assignedToName: stats.name,
+      fromCalls: stats.fromCalls,
+      created: stats.created,
       completedCallsCount: stats.completedCallsCount,
       completedProfilesCount: stats.completedProfilesCount,
       avgTimingStr
@@ -117,7 +119,7 @@ export async function getResumeReportsAction(startDateIso: string, endDateIso: s
   // Sort by completed profiles desc, then calls desc
   agentReports.sort((a, b) => {
     if (b.completedProfilesCount !== a.completedProfilesCount) return b.completedProfilesCount - a.completedProfilesCount;
-    return b.completedCallsCount - a.completedCallsCount;
+    return b.completedCallsCount - a.completedCallsCount || a.assignedToName.localeCompare(b.assignedToName);
   });
 
   const avgMinutes = countWithTiming > 0 ? Math.floor(totalMinutes / countWithTiming) : 0;
@@ -129,6 +131,6 @@ export async function getResumeReportsAction(startDateIso: string, endDateIso: s
     completedCallsCount: completedCallsRes.total,
     completedProfilesCount: completedProfilesRes.total,
     avgTimingStr,
-    agentReports
+    agentReports,
   };
 }

@@ -251,6 +251,7 @@ export const RESUME_PROFILE_STAGES = [
   'Formatting',
   'Sent',
   'Modification/Approval',
+  'Stalled',
 ] as const;
 
 export type ResumeProfileStage = typeof RESUME_PROFILE_STAGES[number];

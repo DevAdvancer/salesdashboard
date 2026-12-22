@@ -59,7 +59,8 @@ function getTodayKey() {
 }
 
 function AttendanceReportContent() {
-  const { user } = useAuth();
+  const { user, activeDashboard } = useAuth();
+  const departmentScope = activeDashboard ?? user?.department ?? 'sales';
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<ReportResult | null>(null);
@@ -78,7 +79,7 @@ function AttendanceReportContent() {
     user?.role === "admin" ||
     user?.role === "developer" ||
     user?.role === "monitor" ||
-    user?.role === "operations";
+    user?.role === "operations" || (user?.role === 'senior_tl' && user.department === 'resume');
 
   // Load team lead options for admin/monitor
   useEffect(() => {
@@ -86,11 +87,11 @@ function AttendanceReportContent() {
     listTeamLeadsAttendanceForAdminAction({
       currentUserId: user.$id,
       dateKey: todayKey,
-      departmentScope: "sales",
+      departmentScope,
     }).then((data) => {
       setTeamLeadOptions(data.delegateOptions);
     }).catch(() => {});
-  }, [user, isAdminLike, todayKey]);
+  }, [user, isAdminLike, todayKey, departmentScope]);
 
   const loadReport = useCallback(async () => {
     if (!user) return;
@@ -102,7 +103,7 @@ function AttendanceReportContent() {
         startDateKey: selectedDateRange.from || undefined,
         endDateKey: selectedDateRange.to || undefined,
         teamLeadId: isAdminLike && selectedTeamLeadId ? selectedTeamLeadId : undefined,
-        departmentScope: "sales",
+        departmentScope,
       });
       setReport(result);
       if (!selectedDateRange.from) {
@@ -113,7 +114,7 @@ function AttendanceReportContent() {
     } finally {
       setLoading(false);
     }
-  }, [user, selectedDateRange, selectedTeamLeadId, isAdminLike]);
+  }, [user, selectedDateRange, selectedTeamLeadId, isAdminLike, departmentScope]);
 
   useEffect(() => {
     loadReport();
@@ -243,7 +244,8 @@ function AttendanceReportContent() {
       {!loading && !error && report && report.teams.map((team) => (
         <TeamReportCard 
           key={team.teamLeadId} 
-          team={team} 
+          team={team}
+          showLinkedin={departmentScope === 'sales'}
           isRange={report.startDateKey !== report.endDateKey} 
         />
       ))}
@@ -251,7 +253,7 @@ function AttendanceReportContent() {
   );
 }
 
-function TeamReportCard({ team, isRange }: { team: TeamReport; isRange: boolean }) {
+function TeamReportCard({ team, isRange, showLinkedin }: { team: TeamReport; isRange: boolean; showLinkedin: boolean }) {
   const presentCount = team.agents.filter((a) => a.present).length;
   const absentCount = team.agents.filter((a) => !a.present).length;
   const delegateCount = team.agents.filter((a) => a.delegateUserId).length;
@@ -310,12 +312,12 @@ function TeamReportCard({ team, isRange }: { team: TeamReport; isRange: boolean 
                   {!isRange && <th className="text-left p-3 font-medium">Present At</th>}
                   <th className="text-left p-3 font-medium">Worked on Behalf of</th>
                   <th className="text-left p-3 font-medium">Assigned By</th>
-                  <th className="text-left p-3 font-medium">LinkedIn IDs</th>
+                  {showLinkedin && <th className="text-left p-3 font-medium">LinkedIn IDs</th>}
                 </tr>
               </thead>
               <tbody>
                 {team.agents.map((agent) => (
-                  <AgentReportRow key={agent.userId} agent={agent} isRange={isRange} />
+                  <AgentReportRow key={agent.userId} agent={agent} isRange={isRange} showLinkedin={showLinkedin} />
                 ))}
               </tbody>
             </table>
@@ -326,7 +328,7 @@ function TeamReportCard({ team, isRange }: { team: TeamReport; isRange: boolean 
   );
 }
 
-function AgentReportRow({ agent, isRange }: { agent: AgentRow; isRange: boolean }) {
+function AgentReportRow({ agent, isRange, showLinkedin }: { agent: AgentRow; isRange: boolean; showLinkedin: boolean }) {
   return (
     <tr className="border-b hover:bg-muted/30 transition-colors">
       <td className="p-3">
@@ -366,13 +368,13 @@ function AgentReportRow({ agent, isRange }: { agent: AgentRow; isRange: boolean 
       <td className="p-3 text-muted-foreground text-xs">
         {agent.assignedByName ?? "—"}
       </td>
-      <td className="p-3 text-muted-foreground text-xs">
+      {showLinkedin && <td className="p-3 text-muted-foreground text-xs">
         {agent.linkedinAccounts.length === 0
           ? "—"
           : agent.linkedinAccounts
               .map((a) => `${a.company}: ${a.idName}`)
               .join(", ")}
-      </td>
+      </td>}
     </tr>
   );
 }

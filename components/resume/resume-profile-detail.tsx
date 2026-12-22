@@ -1,6 +1,6 @@
 'use client';
 
-import { MARKETING_READY_STAGE, stageSlaLabel } from '@/lib/constants/resume-sla';
+import { canSelectResumeStage, MARKETING_READY_STAGE, stageSlaLabel } from '@/lib/constants/resume-sla';
 import { Input } from '@/components/ui/input';
 
 import { CrmSelect } from '@/components/ui/crm-select';
@@ -549,12 +549,13 @@ export function ResumeProfileDetail({
       </div>
 
       <fieldset className="min-w-0 space-y-3 rounded-2xl border bg-card p-4"
-        disabled={isComplianceMode || !isEditing || saving || movedToMarketing || profile.complianceStatus !== 'approved'}>
+        disabled={isComplianceMode || !isEditing || saving || movedToMarketing || awaitingApproval}>
         <legend className="px-1 text-sm font-semibold">Profile stage</legend>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
           {RESUME_PROFILE_STAGES.map((value) => (
             <label key={value} className="flex items-start gap-3 rounded-xl border p-3 has-checked:border-primary has-checked:bg-muted has-enabled:cursor-pointer">
               <input type="radio" className="mt-1 accent-current" name="profile-stage" value={value}
+                disabled={!canSelectResumeStage(profile.stage, value, approved)}
                 checked={stage === value} onChange={() => setStage(value)} />
               <span className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">
                 {value}
@@ -568,7 +569,7 @@ export function ResumeProfileDetail({
         <p className="text-xs text-muted-foreground">
           {!RESUME_PROFILE_STAGES.some(value => value === profile.stage) && <>Current stage: {profile.stage}. </>}
           {movedToMarketing ? 'This profile is in Marketing.' : profile.complianceStatus !== 'approved'
-            ? awaitingApproval ? 'Compliance is reviewing this profile.' : 'Send this profile for approval before changing stages.'
+            ? awaitingApproval ? 'Compliance is reviewing this profile.' : 'You can use Stalled while work is on hold. Other production stages require compliance approval.'
             : isComplianceMode ? 'Compliance approval stays in place when the stage changes.'
             : isEditing ? 'Select a stage and save your changes. Compliance approval stays in place.'
             : 'Choose Edit to change stages. Marketing is available after saving Modification/Approval.'}

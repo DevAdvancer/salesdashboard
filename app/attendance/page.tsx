@@ -36,7 +36,8 @@ export default function AttendancePage() {
 }
 
 function AttendanceContent() {
-  const { user } = useAuth();
+  const { user, activeDashboard } = useAuth();
+  const departmentScope = activeDashboard ?? user?.department ?? 'sales';
   const { toast } = useToast();
   const [overviewLoading, setOverviewLoading] = useState(true);
   const [teamLoading, setTeamLoading] = useState(true);
@@ -52,20 +53,20 @@ function AttendanceContent() {
   const teamGeneration = useRef(0);
   useEffect(() => () => {
     if (notificationTimer.current) { clearTimeout(notificationTimer.current); notificationTimer.current = null; notifiedDate.current = ''; }
-  }, [userId, selectedDateKey]);
+  }, [userId, selectedDateKey, departmentScope]);
   const scheduleNotifications = useCallback(() => {
     if (!userId || !attendanceGateApplies() || selectedDateKey !== getCurrentEasternIsoDate()) return;
-    const key = `${userId}:${selectedDateKey}`;
+    const key = `${userId}:${departmentScope}:${selectedDateKey}`;
     if (notifiedDate.current === key) return;
     notifiedDate.current = key;
     notificationTimer.current = setTimeout(() => {
       notificationTimer.current = null;
       const run = userRole === 'team_lead' ? checkAndNotifyMyTeamAbsencesAction({ currentUserId: userId })
-        : userRole === 'admin' || userRole === 'operations'
-          ? checkAndNotifyAdminAttendanceEscalationsAction({ currentUserId: userId, departmentScope: 'sales' }) : Promise.resolve();
+        : userRole === 'admin' || userRole === 'operations' || (userRole === 'senior_tl' && departmentScope === 'resume')
+          ? checkAndNotifyAdminAttendanceEscalationsAction({ currentUserId: userId, departmentScope }) : Promise.resolve();
       void run.catch(() => { if (notifiedDate.current === key) notifiedDate.current = ''; });
     }, 1500);
-  }, [userId, userRole, selectedDateKey]);
+  }, [userId, userRole, selectedDateKey, departmentScope]);
   const [selectedTeamLeadId, setSelectedTeamLeadId] = useState<string>("");
   const [teamLeadRows, setTeamLeadRows] = useState<TeamLeadAttendanceRow[]>([]);
   const [teamLeadDelegateOptions, setTeamLeadDelegateOptions] = useState<
@@ -106,18 +107,19 @@ function AttendanceContent() {
     }).format(new Date());
   }, []);
 
+  const isResumeSenior = user?.role === 'senior_tl' && user.department === 'resume';
   const isPastSelectedDate =
     Boolean(selectedDateKey) &&
     selectedDateKey < todayKey &&
     user?.role !== "admin" &&
-    user?.role !== "operations";
+    user?.role !== "operations" && !isResumeSenior;
   const isAdminLikeAttendance =
     user?.role === "admin" ||
     user?.role === "developer" ||
     user?.role === "monitor" ||
-    user?.role === "operations";
+    user?.role === "operations" || isResumeSenior;
   const canEditAttendance =
-    user?.role === "admin" || user?.role === "operations" || user?.role === "team_lead";
+    user?.role === "admin" || user?.role === "operations" || user?.role === "team_lead" || isResumeSenior;
 
   const loadOverview = useCallback(async () => {
     if (!user) return;
@@ -151,7 +153,7 @@ function AttendanceContent() {
         const overview = await listTeamLeadsAttendanceForAdminAction({
           currentUserId: user.$id,
           dateKey: selectedDateKey || undefined,
-          departmentScope: "sales",
+          departmentScope,
         });
         if (request !== overviewGeneration.current) return;
         setDateKey(overview.dateKey);
@@ -656,7 +658,7 @@ function AttendanceContent() {
                     <th className="text-left p-3">Status</th>
                     <th className="text-left p-3">Present At</th>
                     <th className="text-left p-3">Assign</th>
-                    <th className="text-left p-3">Linkedin IDs</th>
+                    {departmentScope === 'sales' && <th className="text-left p-3">LinkedIn IDs</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -734,13 +736,13 @@ function AttendanceContent() {
                             </CrmSelect>
                           </div>
                         </td>
-                        <td className="p-3 text-muted-foreground">
+                        {departmentScope === 'sales' && <td className="p-3 text-muted-foreground">
                           {row.linkedinAccounts.length === 0
                             ? "—"
                             : row.linkedinAccounts
                                 .map((a: any) => `${a.company}: ${a.idName}`)
                                 .join(", ")}
-                        </td>
+                        </td>}
                       </tr>
                     );
                   })}

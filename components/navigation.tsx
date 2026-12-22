@@ -110,7 +110,7 @@ export function Navigation({
   // opens them all.
   const itemsForUser = isResumeTeam
     ? visibleItems.filter(
-        (item) => resumeItemKeys.has(item.key) || RESUME_UNIVERSAL_ITEM_KEYS.has(item.key)
+        (item) => resumeItemKeys.has(item.key) || attendanceItemKeys.has(item.key) || RESUME_UNIVERSAL_ITEM_KEYS.has(item.key)
       )
     : visibleItems;
 
@@ -359,6 +359,14 @@ export function Navigation({
           {resumeProfilesItem && renderNavButton(resumeProfilesItem)}
           {complianceDashboardItem && renderNavButton(complianceDashboardItem)}
           {resumeMarketingItem && renderNavButton(resumeMarketingItem)}
+        </div>
+      );
+    }
+
+    if (attendanceItems.length > 0) {
+      renderedItems.push(
+        <div key="section-resume-attendance">
+          {renderCollapsibleSection("Attendance", appIcons.attendance, attendanceItems, attendanceOpen, setAttendanceOpen)}
         </div>
       );
     }

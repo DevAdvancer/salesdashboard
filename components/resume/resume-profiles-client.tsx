@@ -86,7 +86,8 @@ export function ResumeProfilesClient({
     user?.role === 'developer' ||
     user?.role === 'monitor' ||
     user?.role === 'operations';
-  const canExplicitlyCreate = user?.role === 'team_lead' || user?.role === 'senior_tl' || isLeadership;
+  const canExplicitlyCreate = user?.role === 'team_lead' || user?.role === 'senior_tl' || isLeadership
+    || (user?.role === 'agent' && user.department === 'resume');
 
 
   return (

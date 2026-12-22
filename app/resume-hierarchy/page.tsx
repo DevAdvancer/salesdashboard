@@ -35,6 +35,7 @@ function ResumeHierarchyContent() {
   // The resume page is only reachable for Resume-team members and the
   // leadership roles. Both groups should see the full Resume tree.
   const canReadAllHierarchy = isAdmin || isMonitor;
+  const isResumeSenior = user?.role === 'senior_tl' && user.department === 'resume';
   const isVisible = useIsVisible();
   const [users, setUsers] = useState<User[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -48,10 +49,17 @@ function ResumeHierarchyContent() {
       setIsLoading(true);
       let allUsers: User[] = [];
 
-      if (canReadAllHierarchy) {
+      if (canReadAllHierarchy || isResumeSenior) {
         allUsers = await getAllActiveUsers();
       } else {
         allUsers = await getUsersByBranches(user.branchIds || [], 5000);
+      }
+
+      if (isResumeSenior && !canReadAllHierarchy) {
+        const leadIds = new Set(allUsers.filter(member => member.department === 'resume'
+          && member.role === 'team_lead' && member.teamLeadId === user.$id).map(member => member.$id));
+        allUsers = allUsers.filter(member => member.$id === user.$id
+          || member.teamLeadId === user.$id || leadIds.has(member.teamLeadId ?? ''));
       }
 
       const branchList = await listBranches();
@@ -69,7 +77,7 @@ function ResumeHierarchyContent() {
       }
       setBranches(
         branchList.filter((branch) => {
-          if (!canReadAllHierarchy) {
+          if (!canReadAllHierarchy && !isResumeSenior) {
             if (!(user.branchIds || []).includes(branch.$id)) return false;
           }
           const assignedUserIds = allUsers.flatMap((u) => {
@@ -98,7 +106,7 @@ function ResumeHierarchyContent() {
     } finally {
       setIsLoading(false);
     }
-  }, [user, canReadAllHierarchy]);
+  }, [user, canReadAllHierarchy, isResumeSenior]);
 
   useEffect(() => {
     void loadData();
@@ -161,8 +169,7 @@ function ResumeHierarchyContent() {
           Resume Team Hierarchy
         </h1>
         <p className="text-muted-foreground">
-          View the reporting structure of the Resume team. Sales team
-          members are not shown on this page.
+          Agents report to Team Leads, and Team Leads report to Senior TLs.
         </p>
       </div>
 

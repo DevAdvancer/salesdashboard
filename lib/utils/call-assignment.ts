@@ -2,6 +2,10 @@ import type { CallRequest, User } from '@/lib/types';
 
 type Actor = Pick<User, '$id' | 'role' | 'department'>;
 
+export function canCreateResumeProfile(actor: Actor) {
+  return canAssignCalls(actor) || (actor.department === 'resume' && actor.role === 'agent');
+}
+
 export function canAssignCalls(actor: Actor) {
   return ['admin', 'developer', 'monitor', 'operations'].includes(actor.role)
     || (actor.department === 'resume' && (actor.role === 'senior_tl' || actor.role === 'team_lead'));

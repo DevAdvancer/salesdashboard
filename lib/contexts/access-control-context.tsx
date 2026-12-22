@@ -71,7 +71,6 @@ const SALES_ONLY_COMPONENTS = new Set<ComponentKey>([
   'hierarchy',
   'work-queue',
   'reports',
-  'attendance-report',
   'lead-requests',
   'linkedin-requests',
   'linkedin-conversations',

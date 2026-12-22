@@ -56,6 +56,17 @@ describe("Navigation Component", () => {
     expect(screen.getByRole('link', { name: 'Client Progress Report' })).toHaveAttribute('href', '/client-progress-report');
   });
 
+  it('shows attendance links for a Resume team lead', () => {
+    mockUseAuth.mockReturnValue({ user: { $id: 'lead', name: 'Lead', role: 'team_lead', department: 'resume' },
+      isResumeTeam: true, activeDashboard: 'resume', logout: mockLogout } as any);
+    mockUseAccess.mockReturnValue({
+      canAccess: (key: string) => ['resume-dashboard', 'attendance', 'attendance-report'].includes(key), isLoading: false,
+    } as any);
+    render(<Navigation />);
+    expect(screen.getByRole('link', { name: 'Attendance' })).toHaveAttribute('href', '/attendance');
+    expect(screen.getByRole('link', { name: 'Attendance Report' })).toHaveAttribute('href', '/attendance-report');
+  });
+
   it('shows Accepted Connections by role without a beta lookup', async () => {
     mockUseAuth.mockReturnValue({ user: { $id: 'agent', name: 'Agent', role: 'agent', department: 'sales' },
       activeDashboard: 'sales', serverSessionReady: true, logout: mockLogout } as any);

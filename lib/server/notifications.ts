@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { ID, type Databases } from 'node-appwrite';
 import { COLLECTIONS, DATABASE_ID } from '@/lib/constants/appwrite';
 import { sendNotificationEmail } from './email-service';
 import { createAdminClient } from './appwrite';
 import { CRM_PUBLIC_URL } from './crm-url';
+import { callProfileId } from './call-profile';
 import { queuePushToUser } from './web-push';
 
 interface CreateNotificationInput {
@@ -123,11 +125,17 @@ async function sendEmailForNotification(
       const link = targetType === 'call_request' && dbUser.department === 'resume'
         ? CRM_PUBLIC_URL + '/call-requests' : getNotificationLink(targetId, targetType);
       if (resumeAlert) {
+        // Use a profile-specific subject and shared References value so renamed
+        // candidates and different event titles keep the same conversation key.
+        const threadProfileId = targetType === 'resume_profile' ? targetId
+          : dbUser.department === 'resume' && targetId ? callProfileId(targetId) : null;
+        const profileThread = threadProfileId ? resumeProfileMailThread(threadProfileId) : null;
         // A short transactional message avoids embedded chat HTML and tracking links.
         const result = await sendNotificationEmail({
           to: toEmails.join(','),
-          subject: 'CRM HUB | Resume | ' + title.replace(/[\r\n]+/g, ' '),
-          text: [body, link ? 'Open in CRM: ' + link : '', 'CRM HUB · Resume notifications'].filter(Boolean).join('\n\n'),
+          subject: profileThread?.subject ?? 'CRM HUB | Resume | ' + title.replace(/[\r\n]+/g, ' '),
+          ...(profileThread ? { references: profileThread.references } : {}),
+          text: [profileThread ? title : '', body, link ? 'Open in CRM: ' + link : '', 'CRM HUB · Resume notifications'].filter(Boolean).join('\n\n'),
           html: '',
           resumeAlert: true,
         });
@@ -149,6 +157,14 @@ async function sendEmailForNotification(
   } catch (err) {
     console.error('Failed to dispatch email notification to', userId, ':', err);
   }
+}
+
+function resumeProfileMailThread(profileId: string) {
+  const key = createHash('sha256').update(profileId).digest('hex');
+  return {
+    subject: 'CRM HUB | Resume profile ' + profileId,
+    references: [`<resume-profile.${key}@${new URL(CRM_PUBLIC_URL).hostname}>`],
+  };
 }
 
 export async function createNotificationsForRecipients(

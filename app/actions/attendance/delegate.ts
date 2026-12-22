@@ -6,7 +6,7 @@ import { assertAuthenticatedUserId, getAuthenticatedUserDoc } from "@/lib/server
 import { COLLECTIONS, DATABASE_ID } from "@/lib/constants/appwrite";
 import type { AttendanceRecord, Department, LinkedinAccount, User } from "@/lib/types";
 import { createNotificationRecord, createNotificationsForRecipients } from "@/lib/server/notifications";
-import { getEtDateKey, isAttendanceAdminLikeReadRole, isAttendanceAdminWriteRole, normalizeDepartment, matchesDepartmentScope, getEtHour, assertDateKey, dateKeyToUtcDate, utcDateToDateKey, addDaysUtc, buildInclusiveDateKeys, getIsoWeekStartDateKey, getMonthStartDateKey, getMonthEndDateKey, logAuditAction, getAttendanceDoc, upsertAttendanceDoc, getActiveLinkedinAccountsForUser, getActiveLinkedinAccountsForUsers, formatLinkedinAccountsForNotification } from "./shared";
+import { canManageAttendance, assertResumeSeniorAttendanceTarget, isResumeSeniorLead, getEtDateKey, isAttendanceAdminLikeReadRole, normalizeDepartment, matchesDepartmentScope, getEtHour, assertDateKey, dateKeyToUtcDate, utcDateToDateKey, addDaysUtc, buildInclusiveDateKeys, getIsoWeekStartDateKey, getMonthStartDateKey, getMonthEndDateKey, logAuditAction, getAttendanceDoc, upsertAttendanceDoc, getActiveLinkedinAccountsForUser, getActiveLinkedinAccountsForUsers, formatLinkedinAccountsForNotification } from "./shared";
 
 
 export async function assignAttendanceDelegateAction(input: {
@@ -18,7 +18,8 @@ export async function assignAttendanceDelegateAction(input: {
     }) {
     await assertAuthenticatedUserId(input.currentUserId);
     const user = await getAuthenticatedUserDoc();
-    if (user.role !== "team_lead" && !isAttendanceAdminWriteRole(user.role)) {
+    const managesAttendance = canManageAttendance(user);
+    if (user.role !== "team_lead" && !managesAttendance) {
     throw new Error("Unauthorized");
     }
 
@@ -31,19 +32,27 @@ export async function assignAttendanceDelegateAction(input: {
     const todayKey = getEtDateKey(now);
     const dateKey = input.dateKey ? assertDateKey(input.dateKey) : todayKey;
     const isPastDate = dateKey < todayKey;
-    if (isPastDate && !isAttendanceAdminWriteRole(user.role)) {
+    if (isPastDate && !managesAttendance) {
     throw new Error("Only admin or operations can update past attendance");
     }
 
     const { databases } = await createAdminClient();
+    const reads = isResumeSeniorLead(user) ? databases.uncachedReads : databases;
     const [absentUserDoc, delegateUserDoc] = await Promise.all([
-            databases.getDocument(DATABASE_ID, COLLECTIONS.USERS, input.absentUserId) as Promise<unknown>,
+            reads.getDocument(DATABASE_ID, COLLECTIONS.USERS, input.absentUserId) as Promise<unknown>,
             input.delegateUserId
-              ? (databases.getDocument(DATABASE_ID, COLLECTIONS.USERS, input.delegateUserId) as Promise<unknown>)
+              ? (reads.getDocument(DATABASE_ID, COLLECTIONS.USERS, input.delegateUserId) as Promise<unknown>)
               : Promise.resolve(null),
           ]);
     const absentUser = absentUserDoc as User;
     const delegateUser = (delegateUserDoc as User | null) ?? null;
+    const department = normalizeDepartment(absentUser.department);
+    await assertResumeSeniorAttendanceTarget(reads, user, absentUser);
+    if (delegateUser?.isActive === false && isResumeSeniorLead(user)) throw new Error('Choose an active delegate.');
+    if (delegateUser && !matchesDepartmentScope(delegateUser, department)) {
+      throw new Error('Choose a delegate in the same department.');
+    }
+    if (user.role === 'team_lead' && !matchesDepartmentScope(user, department)) throw new Error('Unauthorized');
     if (absentUser.role === "agent" || absentUser.role === "lead_generation") {
     const teamLeadId = typeof absentUser.teamLeadId === "string" ? absentUser.teamLeadId : "";
     if (!teamLeadId) {
@@ -82,12 +91,12 @@ export async function assignAttendanceDelegateAction(input: {
     });
 
     if (delegateUser) {
-      const accounts = await getActiveLinkedinAccountsForUser(databases, absentUser.$id);
+      const accounts = department === 'sales' ? await getActiveLinkedinAccountsForUser(databases, absentUser.$id) : [];
       await createNotificationRecord(databases, {
         recipientId: delegateUser.$id,
         type: "ATTENDANCE_ASSIGNED",
         title: `Assigned: cover ${absentUser.name}`,
-        body: `You are assigned to use ${absentUser.name}'s Linkedin IDs today. Linkedin IDs: ${formatLinkedinAccountsForNotification(accounts)}`,
+        body: department === 'resume' ? `You are assigned to cover ${absentUser.name} on ${dateKey}.` : `You are assigned to use ${absentUser.name}'s Linkedin IDs today. Linkedin IDs: ${formatLinkedinAccountsForNotification(accounts)}`,
         targetType: "attendance",
         targetId: absentUser.$id,
       });
@@ -118,7 +127,7 @@ export async function assignAttendanceDelegateAction(input: {
     }
 
     if (absentUser.role === "team_lead") {
-    if (!isAttendanceAdminWriteRole(user.role)) {
+    if (!managesAttendance) {
       throw new Error("Unauthorized");
     }
 
@@ -126,6 +135,7 @@ export async function assignAttendanceDelegateAction(input: {
       throw new Error("Delegate must be a Team Lead");
     }
 
+    if (delegateUser) await assertResumeSeniorAttendanceTarget(reads, user, delegateUser);
     const updated = await upsertAttendanceDoc(databases, {
       dateKey,
       userId: absentUser.$id,

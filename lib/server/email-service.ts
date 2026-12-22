@@ -244,9 +244,10 @@ const transporter = nodemailer.createTransport({
   },
 });
 
-export async function sendNotificationEmail({ to, cc, subject, html, text, allowAllRecipients = false, attachments = [], resumeAlert = false }: {
+export async function sendNotificationEmail({ to, cc, subject, html, text, allowAllRecipients = false, attachments = [], resumeAlert = false, references }: {
   to: string; cc?: string; subject: string; html: string; text?: string; allowAllRecipients?: boolean; resumeAlert?: boolean;
   attachments?: Array<{ filename: string; content: string | Buffer; contentType: string }>;
+  references?: string[];
 }) {
   const allowed = (list: string) => list.split(',').map(e => e.trim()).filter(e => e && (allowAllRecipients || (
     e.toLowerCase() !== 'unassigned@silverspaceinc.com' &&
@@ -281,6 +282,7 @@ export async function sendNotificationEmail({ to, cc, subject, html, text, allow
       to: filteredTo,
       ...(ccList.length ? { cc: ccList.join(', ') } : {}),
       subject,
+      ...(references?.length ? { references } : {}),
       ...(!resumeAlert && { html: renderCrmEmail({ title: subject, html, crmUrl: CRM_PUBLIC_URL }) }),
       text,
       attachments,

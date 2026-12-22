@@ -1,7 +1,7 @@
 import { RESUME_PROFILE_STAGES, type ResumeProfileStage } from '@/lib/types';
 
 const HOUR = 60 * 60 * 1000;
-export const RESUME_STAGE_SLA_MS: Record<ResumeProfileStage, number> = {
+export const RESUME_STAGE_SLA_MS: Partial<Record<ResumeProfileStage, number>> = {
   'Tenure making': 2 * HOUR,
   Approval: HOUR,
   Formatting: 3 * HOUR,
@@ -28,10 +28,17 @@ export function resumeStageName(value: string) {
   return RESUME_PROFILE_STAGES.find(stage => stage === label || aliases[stage]?.includes(label)) ?? label;
 }
 
+export function canSelectResumeStage(currentStage: string, nextStage: ResumeProfileStage, approved: boolean) {
+  return approved || nextStage === 'Stalled'
+    || (resumeStageName(currentStage) === 'Stalled' && nextStage === 'Tenure making');
+}
+
 export function stageSlaLabel(value: string) {
   const label = resumeStageName(value);
   const stage = RESUME_PROFILE_STAGES.find(name => name === label);
   if (!stage) return label === 'Doc Missing' ? 'Paused' : 'No SLA';
-  const hours = RESUME_STAGE_SLA_MS[stage] / HOUR;
+  const duration = RESUME_STAGE_SLA_MS[stage];
+  if (duration === undefined) return 'No SLA';
+  const hours = duration / HOUR;
   return hours + (hours === 1 ? ' hour' : ' hours');
 }
