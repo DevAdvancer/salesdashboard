@@ -50,7 +50,8 @@ function ResumeHierarchyContent() {
       let allUsers: User[] = [];
 
       if (canReadAllHierarchy || isResumeSenior) {
-        allUsers = await getAllActiveUsers();
+        // Only Resume users are ever shown or used to pick branches below.
+        allUsers = await getAllActiveUsers(5000, 'resume');
       } else {
         allUsers = await getUsersByBranches(user.branchIds || [], 5000);
       }

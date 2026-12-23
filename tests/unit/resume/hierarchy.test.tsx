@@ -28,6 +28,7 @@ it('shows Resume Senior TLs above linked TLs and retains unlinked TLs and agents
   expect(screen.getByText('Unlinked lead')).toBeVisible();
   expect(screen.getByText('Unlinked agent')).toBeVisible();
   expect(screen.queryByText('Sales lead')).toBeNull();
+  expect(getAllActiveUsers).toHaveBeenCalledWith(5000, 'resume');
 
   fireEvent.click(screen.getByText('Senior lead'));
   expect(screen.queryByText('Linked lead')).toBeNull();

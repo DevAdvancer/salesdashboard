@@ -1,7 +1,7 @@
 import {
   createLeadNoteAction,
   listLeadNotesAction,
-  listNotificationsAction,
+  refreshNotificationsAction,
   clearAllNotificationsAction,
   markNotificationReadAction,
   updateLeadFollowUpAction,
@@ -50,9 +50,20 @@ export function listNotifications(
   options: { forceRefresh?: boolean } = {}
 ): Promise<NotificationRecord[]> {
   return cacheClientRead('sop:listNotifications', [actorId], () =>
-    listNotificationsAction(actorId),
+    readNotifications(actorId),
     { forceRefresh: options.forceRefresh }
   );
+}
+
+// The last list the server sent, reused when it reports that nothing changed.
+let lastNotifications: { actorId: string; marker: string; rows: NotificationRecord[] } | null = null;
+
+async function readNotifications(actorId: string): Promise<NotificationRecord[]> {
+  const known = lastNotifications?.actorId === actorId ? lastNotifications : null;
+  const { marker, notifications } = await refreshNotificationsAction(actorId, known?.marker);
+  if (!notifications) return known?.rows ?? [];
+  lastNotifications = marker ? { actorId, marker, rows: notifications } : null;
+  return notifications;
 }
 
 export function markNotificationRead(

@@ -106,8 +106,8 @@ export async function getUsersByBranches(branchIds: string[], limit?: number): P
   }
 }
 
-export async function getAllActiveUsers(limit = 5000): Promise<User[]> {
-  return cached(`users:all-active:${limit}`, 5 * 60 * 1000, async () => {
+export async function getAllActiveUsers(limit = 5000, department?: 'sales' | 'resume'): Promise<User[]> {
+  return cached(`users:all-active:${limit}${department ? `:${department}` : ''}`, 5 * 60 * 1000, async () => {
     try {
       const response = await databases.listDocuments(
         DATABASE_ID,
@@ -124,6 +124,7 @@ export async function getAllActiveUsers(limit = 5000): Promise<User[]> {
             'isActive',
             'department',
           ]),
+          ...(department ? [Query.equal('department', department)] : []),
           Query.limit(limit),
         ]
       );

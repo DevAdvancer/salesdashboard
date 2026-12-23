@@ -7,6 +7,10 @@ import { activityTimestamp } from '@/lib/utils/payment-reminder-activity';
 import type { NotificationRecord } from '@/lib/types';
 
 const REMINDER_TYPES = ['CLIENT_PAYMENT_STALE', 'CLIENT_PAYMENT_PARTIAL_PAID_STALE'];
+/** Reminders are hidden or shown by payment activity, not by their own changes. */
+export function isPaymentReminder(notification: Pick<NotificationRecord, 'type'>) {
+  return REMINDER_TYPES.includes(notification.type);
+}
 type Reader = Pick<Databases, 'listDocuments'> & { uncachedReads?: Pick<Databases, 'listDocuments'> };
 
 /** Hide answered or incorrectly generated alerts without deleting stored notices.

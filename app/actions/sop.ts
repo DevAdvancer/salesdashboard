@@ -22,7 +22,7 @@ import { getLeadAction } from "@/app/actions/lead/queries";
 import { assertLeadUpdateAllowed } from "@/app/actions/lead/visibility";
 import { normalizeLeadStatus } from "@/lib/utils/lead-status-workflow";
 import { isAdminLikeReadAllRole } from "@/lib/utils/role-utils";
-import { filterResolvedPaymentReminders } from '@/lib/server/payment-reminder-notifications';
+import { filterResolvedPaymentReminders, isPaymentReminder } from '@/lib/server/payment-reminder-notifications';
 
 async function getActor(userId: string): Promise<User> {
   await assertAuthenticatedUserId(userId);
@@ -317,22 +317,52 @@ export async function createLeadNoteAction(input: {
 }
 
 export async function listNotificationsAction(actorId: string): Promise<NotificationRecord[]> {
+  return (await refreshNotificationsAction(actorId)).notifications ?? [];
+}
+
+/**
+ * Load the actor's notifications, or answer `notifications: null` when nothing
+ * changed since `knownMarker`. One uncached row (the newest change plus Appwrite's
+ * total) decides that, so an idle refresh costs one read instead of the whole
+ * list, and another server instance's writes are always seen.
+ */
+export async function refreshNotificationsAction(
+  actorId: string,
+  knownMarker?: string | null,
+): Promise<{ marker: string | null; notifications: NotificationRecord[] | null }> {
   const actor = await getActor(actorId);
   ensureComponentAccess(actor.role, "notifications");
 
   const { databases } = await createAdminClient();
-  const response = await databases.listDocuments(
-    DATABASE_ID,
-    COLLECTIONS.NOTIFICATIONS,
-    [Query.equal("recipientId", actor.$id), Query.orderDesc("createdAt"), Query.limit(100)]
-  );
+  // Taken before the list: a write in between makes the next marker differ.
+  // If only this check fails, load the list as usual rather than failing the bell.
+  const probe = await databases.uncachedReads.listDocuments(DATABASE_ID, COLLECTIONS.NOTIFICATIONS, [
+    Query.equal("recipientId", actor.$id), Query.orderDesc("$updatedAt"), Query.select(["$id", "$updatedAt"]), Query.limit(1),
+  ]).catch(() => null);
+  const newest = probe?.documents[0];
+  const marker = probe && `${probe.total}:${newest?.$id ?? ''}:${newest?.$updatedAt ?? ''}`;
+  if (marker && knownMarker === marker) return { marker, notifications: null };
+
+  const readList = () => databases.listDocuments(DATABASE_ID, COLLECTIONS.NOTIFICATIONS,
+    [Query.equal("recipientId", actor.$id), Query.orderDesc("createdAt"), Query.limit(100)]);
+  let response = await readList();
+  // This instance may hold a list cached before another instance's write.
+  const current = !probe || response.total === probe.total &&
+    (!newest || response.documents.some(doc => doc.$id === newest.$id && doc.$updatedAt === newest.$updatedAt));
+  if (!current) {
+    databases.clearReadCacheForCollection(COLLECTIONS.NOTIFICATIONS);
+    response = await readList();
+  }
   const notifications = response.documents as unknown as NotificationRecord[];
+  // Payment activity resolves a reminder without changing it, so a list holding
+  // reminders gets no marker and is always checked in full.
+  const nextMarker = notifications.some(isPaymentReminder) ? null : marker;
   try {
-    return await filterResolvedPaymentReminders(databases, notifications);
+    return { marker: nextMarker, notifications: await filterResolvedPaymentReminders(databases, notifications) };
   } catch (error) {
     // A temporary payment-source outage must not hide unrelated notifications.
     console.error('Failed to refresh payment reminder activity:', error);
-    return notifications;
+    return { marker: nextMarker, notifications };
   }
 }
 
