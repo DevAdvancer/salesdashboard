@@ -74,6 +74,7 @@ describe('Resume-only role helpers', () => {
         Query.equal('role', ['admin', 'developer', 'monitor', 'operations'])]),
       Query.notEqual('role', 'senior_tl'),
       Query.notEqual('role', 'compliance'),
+      Query.notEqual('role', 'resume_admin'),
     ]);
   });
 });
@@ -140,7 +141,7 @@ describe('useUserManagement department view', () => {
     }));
     act(() => result.current.setEditDepartment('sales'));
     await act(async () => { await result.current.handleUpdateUser(); });
-    expect(result.current.error).toBe('Senior TL and Compliance users can only be in the Resume department');
+    expect(result.current.error).toBe('Senior TL, Compliance, and Resume Admin users can only be in the Resume department');
     expect(mockUpdateUserAction).not.toHaveBeenCalled();
   });
 });

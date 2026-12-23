@@ -168,7 +168,7 @@ export function ResumeProfileCreateForm({
     }
 
     if (mode === 'from_call' && !selectedCallId) {
-      setError('Select a completed Sales call.');
+      setError('Select a completed call request.');
       return;
     }
     setSaving(true);

@@ -34,6 +34,20 @@ export interface ResumeProfileData {
   timelineEntries?: string | null;
 }
 
+export function parseResumeData(raw?: string | null): Record<string, unknown> {
+  try {
+    const data: unknown = JSON.parse(raw || '{}');
+    return data && typeof data === 'object' && !Array.isArray(data) ? data as Record<string, unknown> : {};
+  } catch {
+    return {};
+  }
+}
+
+export function resumeThreadName(profile: { data?: string | null; candidateName: string }) {
+  const name = parseResumeData(profile.data).resumeThreadName;
+  return typeof name === 'string' && name.trim() ? name : profile.candidateName;
+}
+
 export interface ParsedTimeline {
   entries: TimelineEntry[];
   /** Non-empty only when the stored value was free text, not structured JSON. */

@@ -194,6 +194,7 @@ export async function markAttendancePresentByTeamLeadAction(input: {
     throw new Error("Only agents, team leads, and lead generation can be marked present");
     }
 
+    if (userDoc.department === 'resume' && userDoc.role !== 'agent') throw new Error('Resume attendance is recorded for agents only.');
     await assertResumeSeniorAttendanceTarget(reads, actor, userDoc);
     if (actor.role === "team_lead") {
     if (!matchesDepartmentScope(userDoc, normalizeDepartment(actor.department))) throw new Error('Unauthorized');

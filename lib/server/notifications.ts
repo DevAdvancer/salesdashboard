@@ -14,6 +14,7 @@ interface CreateNotificationInput {
   body: string;
   targetId?: string | null;
   targetType?: string | null;
+  candidateName?: string;
 }
 
 type RecipientDocument = { department?: string; $id?: string; isActive?: unknown; notificationsEnabled?: unknown; notificationEmails?: string };
@@ -49,7 +50,7 @@ export async function createNotificationRecord(
 
   // Desktop/phone pop-up even when no CRM tab is visible. Sent after the response.
   queuePushToUser(input.recipientId, { title: input.title, body: input.body, tag: record.$id,
-    url: getNotificationLink(input.targetId, input.targetType)?.replace(CRM_PUBLIC_URL, '') || '/notifications' });
+    url: getNotificationLink(input.targetId, input.targetType, recipient.department)?.replace(CRM_PUBLIC_URL, '') || '/notifications' });
 
   const deliverEmail = () => sendEmailForNotification(
     input.recipientId, 
@@ -57,7 +58,8 @@ export async function createNotificationRecord(
     input.body, 
     input.targetId, 
     input.targetType,
-    recipient
+    recipient,
+    input.candidateName,
   ).catch(console.error);
 
   // Persist the bell alert first. Gmail must not delay call edits or chat.
@@ -70,12 +72,12 @@ export async function createNotificationRecord(
   return record;
 }
 
-function getNotificationLink(targetId?: string | null, targetType?: string | null): string | null {
+function getNotificationLink(targetId?: string | null, targetType?: string | null, department?: string): string | null {
   if (!targetId || !targetType) return null;
   const type = targetType.toLowerCase();
   if (type === 'lead') return `${CRM_PUBLIC_URL}/leads/${targetId}`;
   if (type === 'resume_profile') return `${CRM_PUBLIC_URL}/resume/${targetId}`;
-  if (type === 'call_request') return `${CRM_PUBLIC_URL}/my-call-requests`;
+  if (type === 'call_request') return CRM_PUBLIC_URL + (department === 'resume' ? '/call-requests' : '/my-call-requests');
   if (type === 'interview') return `${CRM_PUBLIC_URL}/resume/${targetId}`; // Or another appropriate route if interview has its own
   if (type === 'mock') return `${CRM_PUBLIC_URL}/resume/${targetId}`; // Same here
   if (type === 'user') return `${CRM_PUBLIC_URL}/profile/${targetId}`;
@@ -90,7 +92,8 @@ async function sendEmailForNotification(
   targetId?: string | null, 
   targetType?: string | null,
   // Read moments earlier by createNotificationRecord; no second user read.
-  dbUser: RecipientDocument = {}
+  dbUser: RecipientDocument = {},
+  candidateName?: string
 ) {
   const resumeAlert = targetType === 'resume_profile' || targetType === 'call_request';
   if (resumeAlert && dbUser.notificationsEnabled === false) return;
@@ -122,14 +125,13 @@ async function sendEmailForNotification(
           : additionalEmailsStr.split(',').map(e => e.trim()).filter(Boolean);
       }
 
-      const link = targetType === 'call_request' && dbUser.department === 'resume'
-        ? CRM_PUBLIC_URL + '/call-requests' : getNotificationLink(targetId, targetType);
+      const link = getNotificationLink(targetId, targetType, dbUser.department);
       if (resumeAlert) {
         // Use a profile-specific subject and shared References value so renamed
         // candidates and different event titles keep the same conversation key.
         const threadProfileId = targetType === 'resume_profile' ? targetId
           : dbUser.department === 'resume' && targetId ? callProfileId(targetId) : null;
-        const profileThread = threadProfileId ? resumeProfileMailThread(threadProfileId) : null;
+        const profileThread = threadProfileId ? resumeProfileMailThread(threadProfileId, candidateName) : null;
         // A short transactional message avoids embedded chat HTML and tracking links.
         const result = await sendNotificationEmail({
           to: toEmails.join(','),
@@ -159,10 +161,10 @@ async function sendEmailForNotification(
   }
 }
 
-function resumeProfileMailThread(profileId: string) {
+function resumeProfileMailThread(profileId: string, candidateName?: string) {
   const key = createHash('sha256').update(profileId).digest('hex');
   return {
-    subject: 'CRM HUB | Resume profile ' + profileId,
+    subject: 'CRM HUB | Resume | ' + (candidateName?.replace(/[\r\n]+/g, ' ').trim().slice(0, 160) || 'Candidate'),
     references: [`<resume-profile.${key}@${new URL(CRM_PUBLIC_URL).hostname}>`],
   };
 }

@@ -63,17 +63,13 @@ afterEach(() => jest.useRealTimers());
 it.each(['admin', 'operations'])('routes Resume absences to the reporting Seniors when triggered by %s', async role => {
   (getAuthenticatedUserDoc as jest.Mock).mockResolvedValue({ $id: role, role, department: 'sales' });
   const result = await checkAndNotifyAdminAttendanceEscalationsAction({ currentUserId: role, departmentScope: 'resume' });
-  expect(result).toMatchObject({ teamLeadAbsentNotified: 2, agentAbsentNotified: 1 });
+  expect(result).toMatchObject({ teamLeadAbsentNotified: 0, agentAbsentNotified: 1 });
   expect(createNotificationsForRecipients).not.toHaveBeenCalled();
   const alerts = (createNotificationRecord as jest.Mock).mock.calls.map(([, input]) => input);
-  expect(alerts.map(alert => alert.recipientId)).toEqual([senior.$id, otherSenior.$id]);
-  expect(alerts[0].body).toContain('Team Lead absent: lead.');
+  expect(alerts.map(alert => alert.recipientId)).toEqual([senior.$id]);
   expect(alerts[0].body).toContain('Agents absent: agent.');
   expect(alerts[0].body).not.toContain('present-agent');
-  expect(alerts[1].body).not.toContain('Agents absent');
-  expect(db.createDocument.mock.calls.map(([, , , record]) => record)).toContainEqual(
-    expect.objectContaining({ userId: unlinked.$id, present: false, absentNotifiedAt: null }),
-  );
+  expect(db.createDocument.mock.calls.map(([, , , record]) => record.userId)).toEqual([agent.$id]);
 });
 
 it('allows a TL or Senior to trigger the same notice without duplicate delivery', async () => {
@@ -83,9 +79,9 @@ it('allows a TL or Senior to trigger the same notice without duplicate delivery'
     .resolves.toMatchObject({ teamLeadAbsentNotified: 0, agentAbsentNotified: 0 });
   const calls = (createNotificationRecord as jest.Mock).mock.calls;
   expect(calls).toHaveLength(2);
-  expect(calls[0][1].recipientId).toBe(senior.$id);
   expect(calls[1][3]).toBe(calls[0][3]);
-  expect(db.createDocument).toHaveBeenCalledTimes(2);
+  expect(calls[0][1].recipientId).toBe(senior.$id);
+  expect(db.createDocument).toHaveBeenCalledTimes(1);
 });
 
 it('does not alert before the weekday cutoff', async () => {

@@ -23,7 +23,7 @@ interface CreateUserDialogProps {
   setFormPassword: (password: string) => void;
   formErrors: Record<string, string>;
   createRole: string;
-  setCreateRole: (role: "admin" | "developer" | "team_lead" | "senior_tl" | "agent" | "lead_generation" | "monitor" | "operations" | "compliance") => void;
+  setCreateRole: (role: "admin" | "developer" | "team_lead" | "senior_tl" | "agent" | "lead_generation" | "monitor" | "operations" | "compliance" | "resume_admin") => void;
   canCreateAdmin: boolean;
   canCreateDeveloper: boolean;
   canCreateSeniorTL: boolean;
@@ -201,7 +201,7 @@ export function CreateUserDialog({
                 </div>
               )}
 
-            {isAdmin &&
+            {(isAdmin || isDeveloper || (canCreateTeamLead && createDepartment === 'resume')) &&
               (createRole === "agent" ||
                 createRole === "lead_generation") && (
                 <div>
@@ -361,6 +361,11 @@ export function CreateUserDialog({
                     onClick={() => setCreateRole("operations")}
                     size="sm">
                     Operations
+                  </Button>
+                )}
+                {(isAdmin || isDeveloper) && createDepartment === 'resume' && (
+                  <Button type="button" size="sm" variant={createRole === 'resume_admin' ? 'default' : 'outline'} onClick={() => setCreateRole('resume_admin')}>
+                    Resume Admin
                   </Button>
                 )}
                 {canCreateCompliance && (

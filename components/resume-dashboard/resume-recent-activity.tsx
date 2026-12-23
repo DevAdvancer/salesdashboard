@@ -50,7 +50,7 @@ export function ResumeRecentActivity({ activities, loading }: ResumeRecentActivi
                   break;
                 case 'from_call':
                   Icon = PhoneCall;
-                  description = 'Created from a Sales call for';
+                  description = 'Created from a call for';
                   break;
                 case 'stage_changed':
                   Icon = ArrowRight;

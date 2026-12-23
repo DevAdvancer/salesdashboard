@@ -30,9 +30,11 @@ export type ComponentKey =
   | 'team-report'
   | 'compliance-dashboard'
   | 'resume-reports'
+  | 'resume-data-books'
+  | 'resume-request-calls'
   | 'my-call-requests';
 
-export type UserRole = 'admin' | 'developer' | 'team_lead' | 'senior_tl' | 'agent' | 'lead_generation' | 'monitor' | 'operations' | 'compliance';
+export type UserRole = 'admin' | 'developer' | 'team_lead' | 'senior_tl' | 'agent' | 'lead_generation' | 'monitor' | 'operations' | 'compliance' | 'resume_admin';
 
 export interface AccessRule {
   componentKey: ComponentKey;
@@ -185,6 +187,9 @@ export const DEFAULT_ACCESS_RULES: AccessRule[] = [
   { componentKey: 'work-queue', role: 'senior_tl', allowed: true },
   { componentKey: 'reports', role: 'senior_tl', allowed: true }, // Give access to reports
   { componentKey: 'notifications', role: 'senior_tl', allowed: true },
+  { componentKey: 'resume-request-calls', role: 'resume_admin', allowed: true },
+  { componentKey: 'settings', role: 'resume_admin', allowed: true },
+  { componentKey: 'notifications', role: 'resume_admin', allowed: true },
   { componentKey: 'attendance', role: 'senior_tl', allowed: true },
   { componentKey: 'attendance-report', role: 'senior_tl', allowed: true },
   { componentKey: 'lead-requests', role: 'senior_tl', allowed: false },

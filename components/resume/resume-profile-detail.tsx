@@ -1,6 +1,7 @@
 'use client';
 
 import { canSelectResumeStage, MARKETING_READY_STAGE, stageSlaLabel } from '@/lib/constants/resume-sla';
+import { pendingStallRequest, resumeStageHistory, RESUME_STAGE_REASON_LIMIT } from '@/lib/utils/resume-stage-history';
 import { Input } from '@/components/ui/input';
 
 import { CrmSelect } from '@/components/ui/crm-select';
@@ -40,6 +41,7 @@ import {
   updateResumeProfileAction,
   submitResumeForApprovalAction,
   moveResumeProfileToMarketingAction,
+  reviewResumeStallAction,
   updateComplianceStatusAction,
   updateComplianceNotesAction,
   type UpdateResumeProfileInput,
@@ -63,7 +65,7 @@ import {
 import { formatEasternDateTime } from "@/lib/utils/eastern-date";
 
 interface ResumeProfileDetailProps {
-  initialProfile: ResumeProfile & { $id: string };
+  initialProfile: ResumeProfile & { canReviewStalled?: boolean };
   assignableUsers: { $id: string; name: string; email: string }[];
   mode?: 'default' | 'compliance';
 }
@@ -76,13 +78,20 @@ export function ResumeProfileDetail({
   const { toast } = useToast();
   const { user } = useAuth();
   const [profile, setProfile] = useState(initialProfile);
+  const history = useMemo(() => resumeStageHistory(profile.data), [profile.data]);
+  const stalledRequest = pendingStallRequest(history);
+  const [stageReason, setStageReason] = useState('');
+  const [workflowReason, setWorkflowReason] = useState('');
+  const [showSubmissionDialog, setShowSubmissionDialog] = useState(false);
+  const [stallReviewNote, setStallReviewNote] = useState('');
+  const [reviewingStall, setReviewingStall] = useState(false);
 
   const isLeadership =
     user?.role === 'admin' ||
     user?.role === 'developer' ||
     user?.role === 'monitor' ||
     user?.role === 'operations';
-  const canAssign = user?.role === 'team_lead' || isLeadership;
+  const canAssign = user?.role === 'team_lead' || user?.role === 'senior_tl' || user?.role === 'resume_admin' || isLeadership;
 
   const [candidateName, setCandidateName] = useState(profile.candidateName || '');
   
@@ -199,15 +208,15 @@ export function ResumeProfileDetail({
   };
 
   const handleMoveToMarketing = async () => {
-    if (movingToMarketing || saving || isEditing || !canMarket) return;
-    setShowMarketingDialog(false);
+    if (movingToMarketing || saving || isEditing || !canMarket || !workflowReason.trim()) return;
     setMovingToMarketing(true);
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      const updated = await moveResumeProfileToMarketingAction(profile.$id);
+      const updated = await moveResumeProfileToMarketingAction(profile.$id, workflowReason);
       setProfile(updated);
       setStage(updated.stage);
+      setShowMarketingDialog(false);
       toast({
         title: "Success",
         description: "Profile moved to Marketing.",
@@ -229,6 +238,10 @@ export function ResumeProfileDetail({
   const handleSave = async (event?: React.FormEvent) => {
     event?.preventDefault();
     if (!isEditing || saving || movingToMarketing || mode === 'compliance') return;
+    if (stage !== profile.stage && !stageReason.trim()) {
+      setErrorMsg('Enter a reason for changing the stage.');
+      return;
+    }
     setSaving(true);
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -238,9 +251,9 @@ export function ResumeProfileDetail({
       const updates: UpdateResumeProfileInput = {
         $id: profile.$id,
         candidateName: candidateName.trim(),
-        ...(stage !== profile.stage ? { stage } : {}),
+        ...(stage !== profile.stage ? { stage, stageReason } : {}),
         assignedToId: canAssign ? (assignedToId || null) : profile.assignedToId,
-        assignedToName: canAssign ? (selectedUser?.name || null) : profile.assignedToName,
+        assignedToName: canAssign && assignedToId !== profile.assignedToId ? (selectedUser?.name || null) : profile.assignedToName,
         data: {
           technology: technology.trim() || null,
           usaArrival: usaArrival.trim() || null,
@@ -268,13 +281,16 @@ export function ResumeProfileDetail({
       };
 
       const updated = await updateResumeProfileAction(updates);
-      setProfile(updated);
+      setProfile({ ...updated, canReviewStalled: profile.canReviewStalled });
       setStage(updated.stage);
+      setStageReason('');
       setIsEditing(false);
-      setSuccessMsg('Profile saved successfully.');
+      const message = stage === 'Stalled' && profile.stage !== 'Stalled'
+        ? 'Stalled request sent for approval.' : 'Profile saved successfully.';
+      setSuccessMsg(message);
       toast({
         title: "Success",
-        description: "Profile saved successfully.",
+        description: message,
       });
       setTimeout(() => setSuccessMsg(null), 3500);
     } catch (err: any) {
@@ -303,18 +319,37 @@ export function ResumeProfileDetail({
   const approved = profile.complianceStatus === 'approved';
 
   const sendForApproval = async () => {
+    if (!workflowReason.trim() || submitting) return;
     setSubmitting(true);
     try {
-      const updated = await submitResumeForApprovalAction(profile.$id);
+      const updated = await submitResumeForApprovalAction(profile.$id, workflowReason);
       setProfile(updated);
       setStage(updated.stage);
+      setShowSubmissionDialog(false);
     } catch (error) {
       toast({ title: 'Could not send for approval', description: error instanceof Error ? error.message : undefined, variant: 'destructive' });
     } finally {
       setSubmitting(false);
     }
   };
-  const canMarket = profile.complianceStatus === 'approved' && profile.stage === MARKETING_READY_STAGE;
+  const canMarket = !stalledRequest && profile.complianceStatus === 'approved' && profile.stage === MARKETING_READY_STAGE;
+
+  const reviewStall = async (decision: 'approved' | 'rejected') => {
+    if (!stalledRequest || !stallReviewNote.trim() || reviewingStall) return;
+    setReviewingStall(true);
+    setErrorMsg(null);
+    try {
+      const updated = await reviewResumeStallAction(profile.$id, stalledRequest.id, decision, stallReviewNote);
+      setProfile(updated);
+      setStage(updated.stage);
+      setStallReviewNote('');
+      setSuccessMsg(decision === 'approved' ? 'Stalled request approved.' : 'Stalled request declined.');
+    } catch (error) {
+      setErrorMsg(error instanceof Error ? error.message : 'Could not review the Stalled request.');
+    } finally {
+      setReviewingStall(false);
+    }
+  };
 
   const handleSaveNotes = async () => {
     if (reviewing) return;
@@ -386,9 +421,29 @@ export function ResumeProfileDetail({
               Are you sure you want to move this profile to Marketing? It will no longer be visible on the Resume Profiles page.
             </DialogDescription>
           </DialogHeader>
+          <label className="grid gap-1 text-sm">Reason for moving to Marketing
+            <textarea className="min-h-20 rounded-md border bg-background p-2" maxLength={RESUME_STAGE_REASON_LIMIT}
+              value={workflowReason} onChange={e => setWorkflowReason(e.target.value)} />
+          </label>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowMarketingDialog(false)}>Cancel</Button>
-            <Button className="bg-emerald-600 hover:bg-emerald-700 text-white" onClick={handleMoveToMarketing}>Move to Marketing</Button>
+            <Button disabled={movingToMarketing || !workflowReason.trim()} onClick={handleMoveToMarketing}>Move to Marketing</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showSubmissionDialog} onOpenChange={setShowSubmissionDialog}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Send for Compliance Approval</DialogTitle>
+            <DialogDescription>Submitting moves this profile to Approval.</DialogDescription>
+          </DialogHeader>
+          <label className="grid gap-1 text-sm">Reason for submitting
+            <textarea className="min-h-20 rounded-md border bg-background p-2" maxLength={RESUME_STAGE_REASON_LIMIT}
+              value={workflowReason} onChange={e => setWorkflowReason(e.target.value)} />
+          </label>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setShowSubmissionDialog(false)}>Cancel</Button>
+            <Button disabled={submitting || !workflowReason.trim()} onClick={sendForApproval}>Submit for Approval</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -474,7 +529,7 @@ export function ResumeProfileDetail({
               <span className="text-xs font-semibold text-muted-foreground">Assigned:</span>
               <CrmSelect
                 value={assignedToId}
-                disabled={!canAssign || saving || !isEditing}
+                disabled={!canAssign || saving || !isEditing || Boolean(stalledRequest)}
                 onChange={(e) => setAssignedToId(e.target.value)}
                 className="rounded-2xl border border-transparent bg-[var(--input)] pl-3 pr-8 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-primary shadow-sm disabled:opacity-60 disabled:cursor-not-allowed"
               >
@@ -528,12 +583,13 @@ export function ResumeProfileDetail({
                   In Marketing
                 </span>
               ) : !approved ? (
-                <Button onClick={sendForApproval} disabled={awaitingApproval || submitting || isEditing || saving}>
+                <Button onClick={() => { setWorkflowReason(''); setShowSubmissionDialog(true); }}
+                  disabled={awaitingApproval || submitting || isEditing || saving || Boolean(stalledRequest)}>
                   {submitting ? 'Sending…' : awaitingApproval ? 'Awaiting Approval' : 'Send for Approval'}
                 </Button>
               ) : (
                 <Button
-                  onClick={() => setShowMarketingDialog(true)}
+                  onClick={() => { setWorkflowReason(''); setShowMarketingDialog(true); }}
                   disabled={!canMarket || movingToMarketing || saving || isEditing}
                   variant="outline"
                   title={canMarket ? 'Move this profile to Marketing' : 'Requires Compliance approval and the saved Modification/Approval stage'}
@@ -549,14 +605,14 @@ export function ResumeProfileDetail({
       </div>
 
       <fieldset className="min-w-0 space-y-3 rounded-2xl border bg-card p-4"
-        disabled={isComplianceMode || !isEditing || saving || movedToMarketing || awaitingApproval}>
+        disabled={isComplianceMode || !isEditing || saving || movedToMarketing || awaitingApproval || Boolean(stalledRequest)}>
         <legend className="px-1 text-sm font-semibold">Profile stage</legend>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
           {RESUME_PROFILE_STAGES.map((value) => (
             <label key={value} className="flex items-start gap-3 rounded-xl border p-3 has-checked:border-primary has-checked:bg-muted has-enabled:cursor-pointer">
               <input type="radio" className="mt-1 accent-current" name="profile-stage" value={value}
                 disabled={!canSelectResumeStage(profile.stage, value, approved)}
-                checked={stage === value} onChange={() => setStage(value)} />
+                checked={stage === value} onChange={() => { setStage(value); setStageReason(''); }} />
               <span className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">
                 {value}
                 <span className="mt-1 block text-xs font-normal text-muted-foreground">
@@ -566,6 +622,12 @@ export function ResumeProfileDetail({
             </label>
           ))}
         </div>
+        {isEditing && stage !== profile.stage && (
+          <label className="grid gap-1 text-sm font-medium">Reason for stage change
+            <textarea className="min-h-20 rounded-md border bg-background p-2 font-normal" maxLength={RESUME_STAGE_REASON_LIMIT}
+              value={stageReason} onChange={e => setStageReason(e.target.value)} />
+          </label>
+        )}
         <p className="text-xs text-muted-foreground">
           {!RESUME_PROFILE_STAGES.some(value => value === profile.stage) && <>Current stage: {profile.stage}. </>}
           {movedToMarketing ? 'This profile is in Marketing.' : profile.complianceStatus !== 'approved'
@@ -575,6 +637,45 @@ export function ResumeProfileDetail({
             : 'Choose Edit to change stages. Marketing is available after saving Modification/Approval.'}
         </p>
       </fieldset>
+
+      {stalledRequest && (
+        <Card className="space-y-3 p-4">
+          <h2 className="font-semibold">Stalled request awaiting approval</h2>
+          <p className="text-sm text-muted-foreground">Requested by {stalledRequest.actorName} on {formatEasternDateTime(stalledRequest.at)}.</p>
+          <p className="text-sm text-muted-foreground">The profile remains in {stalledRequest.from} until approval.</p>
+          <p className="whitespace-pre-wrap break-words text-sm">{stalledRequest.reason}</p>
+          {!isComplianceMode && profile.canReviewStalled && (
+            <>
+              <label className="grid gap-1 text-sm">Review note
+                <textarea className="min-h-20 rounded-md border bg-background p-2" maxLength={RESUME_STAGE_REASON_LIMIT}
+                  value={stallReviewNote} onChange={e => setStallReviewNote(e.target.value)} />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <Button disabled={reviewingStall || isEditing || !stallReviewNote.trim()} onClick={() => reviewStall('approved')}>Approve Stalled</Button>
+                <Button variant="outline" disabled={reviewingStall || isEditing || !stallReviewNote.trim()} onClick={() => reviewStall('rejected')}>Decline request</Button>
+              </div>
+            </>
+          )}
+        </Card>
+      )}
+
+      {history.length > 0 && (
+        <Card className="p-4">
+          <h2 className="mb-3 font-semibold">Stage History</h2>
+          <ol className="max-h-96 divide-y overflow-y-auto">
+            {[...history].reverse().map(entry => (
+              <li key={entry.id} className="space-y-1 py-3 text-sm">
+                <p className="font-medium">{entry.type === 'stall_requested' ? 'Stalled requested'
+                  : entry.type === 'stall_rejected' ? 'Stalled declined'
+                  : entry.type === 'stall_approved' ? 'Stalled approved'
+                  : `${entry.from} → ${entry.to}`}</p>
+                <p className="text-xs text-muted-foreground">{entry.actorName} · {formatEasternDateTime(entry.at)}</p>
+                <p className="whitespace-pre-wrap break-words">{entry.reason}</p>
+              </li>
+            ))}
+          </ol>
+        </Card>
+      )}
 
       {successMsg && (
         <div role="status" className="flex items-center gap-2 rounded-md bg-emerald-50 dark:bg-emerald-950/40 p-3 text-sm text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">

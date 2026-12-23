@@ -75,6 +75,7 @@ export function EditUserDialog({
       case "lead_generation": return "Lead Generation";
       case "monitor": return "Monitor";
       case "operations": return "Operations";
+      case "resume_admin": return "Resume Admin";
       case "compliance": return "Compliance";
       default: return role;
     }
@@ -110,6 +111,7 @@ export function EditUserDialog({
                     <option value="team_lead">Team Lead</option>
                     {(isAdmin || isDeveloper) && (editDepartment === "resume" || editRole === "senior_tl") && <option value="senior_tl">Senior TL</option>}
                     <option value="agent">Agent</option>
+                    {(isAdmin || isDeveloper) && editDepartment === 'resume' && <option value="resume_admin">Resume Admin</option>}
                     {isAdmin && !isDeveloper && (editDepartment === "resume" || editRole === "compliance") && <option value="compliance">Compliance</option>}
                     {editDepartment !== "resume" && (
                       <option value="lead_generation">Lead Generation</option>

@@ -4,7 +4,7 @@ import { send } from '@vercel/queue';
 import { createAdminClient } from '@/lib/server/appwrite';
 import { sendNotificationEmail } from '@/lib/server/email-service';
 import { scheduleResumeDeadline, validDeadline, SLA_TOPIC } from '@/lib/server/resume-deadline';
-import { deliverResumeDeadline, slaRecipients } from '@/lib/services/resume-sla-service';
+import { deliverResumeDeadline } from '@/lib/services/resume-sla-service';
 import { resumeStageName, stageSlaLabel } from '@/lib/constants/resume-sla';
 
 jest.mock('@vercel/queue', () => ({ send: jest.fn() }));
@@ -61,10 +61,10 @@ it('shows Stalled without scheduling a deadline in production', async () => {
   expect(validDeadline({ ...job, stage: 'Stalled', signature: 'unused' })).toBe(false);
 });
 
-it('creates one bell and sends one email per current team member across concurrent deliveries', async () => {
+it('creates one bell and sends one email for the assigned agent across concurrent deliveries', async () => {
   await Promise.all([deliverResumeDeadline(job), deliverResumeDeadline(job)]);
-  expect([...notifications.values()].map(row => row.recipientId).sort()).toEqual(['agent', 'lead', 'senior']);
-  expect((sendNotificationEmail as jest.Mock).mock.calls.map(([m]) => m.to).sort()).toEqual(['agent@example.test', 'lead@example.test', 'senior@example.test']);
+  expect([...notifications.values()].map(row => row.recipientId).sort()).toEqual(['agent']);
+  expect((sendNotificationEmail as jest.Mock).mock.calls.map(([m]) => m.to).sort()).toEqual(['agent@example.test']);
   expect(db.updateDocuments.mock.calls[0][3]).toContain(Query.equal('stageUpdatedAt', startedAt));
   expect(db.updateDocuments.mock.calls[0][3]).toContain(Query.equal('$id', 'p'));
 });
@@ -92,9 +92,7 @@ it('uses the latest assignment, skips inactive people, and starts a new alert wh
   reads.listDocuments.mockResolvedValue({ documents: [...users, user('new', 'agent', 'lead')] });
   jest.setSystemTime(job.due + 1000);
   await deliverResumeDeadline({ ...job, startedAt: next, due: job.due + 1000 });
-  expect([...notifications.values()].map(row => row.recipientId)).toEqual(['agent', 'lead', 'senior', 'new', 'lead', 'senior']);
-  expect(slaRecipients('agent', [{ ...users[0], isActive: false }, ...users.slice(1)] as any)).toEqual([]);
-  expect(slaRecipients('lead', users as any).map(u => u.$id)).toEqual(['lead', 'senior']);
+  expect([...notifications.values()].map(row => row.recipientId)).toEqual(['agent', 'new']);
 });
 
 it('keeps legacy missing documents paused and strips old numbering', () => {
@@ -109,19 +107,19 @@ it('retries only missing records when a recipient write fails partway through th
   await expect(deliverResumeDeadline(job)).rejects.toThrow('unavailable');
   expect(db.updateDocuments).not.toHaveBeenCalled();
   await deliverResumeDeadline(job);
-  expect(notifications.size).toBe(3);
-  expect(sendNotificationEmail).toHaveBeenCalledTimes(3);
+  expect(notifications.size).toBe(1);
+  expect(sendNotificationEmail).toHaveBeenCalledTimes(1);
 });
 
-it('respects opt-outs, overrides and a unique branch Senior TL when the TL has no parent', async () => {
+it("honors the assigned agent's email override", async () => {
   reads.listDocuments.mockResolvedValue({ documents: [
     { ...users[0], notificationEmails: 'alias@example.test' },
     { ...users[1], teamLeadId: null, branchIds: ['north'], notificationsEnabled: false },
     { ...users[2], branchIds: ['north'] }, { ...users[4], branchIds: ['south'] },
   ] });
   await deliverResumeDeadline(job);
-  expect(notifications.size).toBe(3);
-  expect((sendNotificationEmail as jest.Mock).mock.calls.map(([m]) => m.to).sort()).toEqual(['alias@example.test', 'senior@example.test']);
+  expect(notifications.size).toBe(1);
+  expect((sendNotificationEmail as jest.Mock).mock.calls.map(([m]) => m.to).sort()).toEqual(['alias@example.test']);
 });
 
 it('does not publish production deadlines from local or preview saves', async () => {

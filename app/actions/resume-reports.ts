@@ -75,7 +75,7 @@ export async function getResumeReportsAction(startDateIso: string, endDateIso: s
       return existing;
     }
     const name = doc.assignedToName || (doc.assignedToId ? 'Name unavailable' : 'Unassigned');
-    const stats = { personId, name, fromCalls: 0, created: 0, ...emptyMetrics };
+    const stats = { personId, name, fromCalls: 0, fromResumeAdmin: 0, created: 0, ...emptyMetrics };
     agentStats.set(personId, stats);
     return stats;
   }
@@ -109,6 +109,7 @@ export async function getResumeReportsAction(startDateIso: string, endDateIso: s
       personId: stats.personId,
       assignedToName: stats.name,
       fromCalls: stats.fromCalls,
+      fromResumeAdmin: stats.fromResumeAdmin,
       created: stats.created,
       completedCallsCount: stats.completedCallsCount,
       completedProfilesCount: stats.completedProfilesCount,

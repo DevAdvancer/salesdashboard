@@ -25,6 +25,7 @@ const SUPPORTED_ROLES = [
   'monitor',
   'operations',
   'compliance',
+  'resume_admin',
 ] as const;
 
 describe('Role Validation Properties', () => {

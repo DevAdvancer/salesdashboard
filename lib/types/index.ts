@@ -1,7 +1,7 @@
 // User types
-export type UserRole = 'admin' | 'developer' | 'team_lead' | 'senior_tl' | 'agent' | 'lead_generation' | 'monitor' | 'operations' | 'compliance';
+export type UserRole = 'admin' | 'developer' | 'team_lead' | 'senior_tl' | 'agent' | 'lead_generation' | 'monitor' | 'operations' | 'compliance' | 'resume_admin';
 
-export const VALID_ROLES: UserRole[] = ['admin', 'developer', 'team_lead', 'senior_tl', 'agent', 'lead_generation', 'monitor', 'operations', 'compliance'];
+export const VALID_ROLES: UserRole[] = ['admin', 'developer', 'team_lead', 'senior_tl', 'agent', 'lead_generation', 'monitor', 'operations', 'compliance', 'resume_admin'];
 
 export function isValidRole(value: string): value is UserRole {
   return VALID_ROLES.includes(value as UserRole);
@@ -64,7 +64,7 @@ export interface CreateAgentInput {
   name: string;
   email: string;
   password: string;
-  role?: Extract<UserRole, 'agent' | 'lead_generation' | 'monitor' | 'operations' | 'compliance'>;
+  role?: Extract<UserRole, 'agent' | 'lead_generation' | 'monitor' | 'operations' | 'compliance' | 'resume_admin'>;
   department?: Department;
   teamLeadId?: string;
   branchIds: string[];
@@ -211,6 +211,7 @@ export type CallRequestChatTeam = 'sales' | 'resume' | 'system';
 export interface CallRequestChatMessage {
   id: string;
   team: CallRequestChatTeam;
+  contactPhone?: string;
   senderId: string;
   senderName: string;
   body: string;
@@ -243,6 +244,7 @@ export interface CallRequest {
   $createdAt?: string;
   $updatedAt?: string;
   resumeProfileId?: string | null;
+  canOpenProfile?: boolean;
 }
 
 export const RESUME_PROFILE_STAGES = [
@@ -430,6 +432,8 @@ export type ComponentKey =
   | 'team-report'
   | 'compliance-dashboard'
   | 'resume-reports'
+  | 'resume-data-books'
+  | 'resume-request-calls'
   | 'my-call-requests';
 
 export interface AccessRule {

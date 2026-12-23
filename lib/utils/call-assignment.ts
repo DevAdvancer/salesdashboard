@@ -3,7 +3,7 @@ import type { CallRequest, User } from '@/lib/types';
 type Actor = Pick<User, '$id' | 'role' | 'department'>;
 
 export function canCreateResumeProfile(actor: Actor) {
-  return canAssignCalls(actor) || (actor.department === 'resume' && actor.role === 'agent');
+  return canAssignResumeProfiles(actor) || (actor.department === 'resume' && actor.role === 'agent');
 }
 
 export function canAssignCalls(actor: Actor) {
@@ -11,8 +11,13 @@ export function canAssignCalls(actor: Actor) {
     || (actor.department === 'resume' && (actor.role === 'senior_tl' || actor.role === 'team_lead'));
 }
 
-export function canHandleCall(actor: Actor, request: Pick<CallRequest, 'assignedToId'>) {
-  return canAssignCalls(actor) || (actor.department === 'resume' && request.assignedToId === actor.$id);
+// Resume Admins manage profiles, but call assignment belongs to the TLs.
+export function canAssignResumeProfiles(actor: Actor) {
+  return canAssignCalls(actor) || (actor.department === 'resume' && actor.role === 'resume_admin');
+}
+
+export function canHandleCall(actor: Actor, _request: Pick<CallRequest, 'assignedToId'>) {
+  return canAssignResumeProfiles(actor) || (actor.department === 'resume' && actor.role === 'agent');
 }
 
 export function canReceiveCall(actor: Actor, target: Pick<User, 'role' | 'department' | 'isActive'>) {

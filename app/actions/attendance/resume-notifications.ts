@@ -37,7 +37,7 @@ export async function notifyResumeTeamAbsences(databases: AttendanceDatabase, ac
   const [agents, records] = await Promise.all([
     listAllDocuments<User>({
       databases: db, databaseId: DATABASE_ID, collectionId: COLLECTIONS.USERS, requireComplete: true,
-      queries: [Query.equal('department', 'resume'), Query.equal('role', ['agent', 'lead_generation']),
+      queries: [Query.equal('department', 'resume'), Query.equal('role', 'agent'),
         Query.equal('teamLeadId', teamIds), Query.select(['$id', 'name', 'teamLeadId', 'isActive'])],
     }),
     listAllDocuments<AttendanceRecord>({
@@ -49,10 +49,9 @@ export async function notifyResumeTeamAbsences(databases: AttendanceDatabase, ac
   const attendance = new Map(records.map(record => [record.userId, record]));
   for (const lead of leads) {
     const senior = seniors.get(lead.teamLeadId ?? '');
-    const leadAbsent = attendance.get(lead.$id)?.present !== true;
     const absentAgents = agents.filter(agent => agent.isActive !== false && agent.teamLeadId === lead.$id
       && attendance.get(agent.$id)?.present !== true);
-    if (!leadAbsent && !absentAgents.length) continue;
+    if (!absentAgents.length) continue;
 
     // TL, Senior TL and admin page loads can race. Appwrite's unique document
     // ID lets just one of them send the team's absence notice for the day.
@@ -63,7 +62,6 @@ export async function notifyResumeTeamAbsences(databases: AttendanceDatabase, ac
       title: `Attendance absences for ${lead.name}'s team`,
       body: [
         `Attendance for ${dateKey} after the 10 AM Eastern cutoff.`,
-        leadAbsent ? `Team Lead absent: ${lead.name}.` : '',
         absentAgents.length ? `Agents absent: ${absentAgents.map(agent => agent.name).join(', ')}.` : '',
       ].filter(Boolean).join(' '),
       targetType: 'attendance',
@@ -72,8 +70,7 @@ export async function notifyResumeTeamAbsences(databases: AttendanceDatabase, ac
       throw error;
     }) : null;
 
-    const absentMembers = leadAbsent ? [lead, ...absentAgents] : absentAgents;
-    for (const member of absentMembers) {
+    for (const member of absentAgents) {
       if (!notice && attendance.has(member.$id)) continue;
       const existing = await getAttendanceDoc(databases, { dateKey, userId: member.$id });
       if (existing?.present || (!notice && existing)) continue;
@@ -92,7 +89,6 @@ export async function notifyResumeTeamAbsences(databases: AttendanceDatabase, ac
       });
     }
     if (!notice) continue;
-    result.teamLeadAbsentNotified += Number(leadAbsent);
     result.agentAbsentNotified += absentAgents.length;
   }
   return result;

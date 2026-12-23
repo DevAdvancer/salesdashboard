@@ -229,7 +229,7 @@ describe('active user role creation actions', () => {
 
   describe('Resume-only roles (Senior TL, Compliance)', () => {
     const base = { currentUserId: 'admin-1', name: 'Resume Only', email: 'ro@example.com', password: 'password123', branchIds: [] };
-    const RESUME_ONLY = 'Senior TL and Compliance users can only be in the Resume department';
+    const RESUME_ONLY = 'Senior TL, Compliance, and Resume Admin users can only be in the Resume department';
 
     it.each([undefined, 'sales'] as const)('rejects a Senior TL in department %s before creating the login', async department => {
       const { createTeamLeadAction } = await import('@/app/actions/user');
@@ -242,6 +242,24 @@ describe('active user role creation actions', () => {
       const { createTeamLeadAction } = await import('@/app/actions/user');
       await createTeamLeadAction({ ...base, role: 'senior_tl', department: 'resume' });
       expect(getCreatedUserPayload()).toMatchObject({ role: 'senior_tl', department: 'resume' });
+    });
+
+    it('automatically puts a Senior TL’s new agent under their only active Team Lead', async () => {
+      mockGetDocument.mockResolvedValue({ $id: 'senior', role: 'senior_tl', department: 'resume', branchIds: [] });
+      mockListDocuments.mockResolvedValue({ documents: [{ $id: 'reporting-tl' }] });
+      const { createAgentAction } = await import('@/app/actions/user');
+      await createAgentAction({ ...base, currentUserId: 'senior', department: 'resume' });
+      expect(mockListDocuments).toHaveBeenCalledWith(expect.any(String), 'users', expect.arrayContaining([
+        'equal:teamLeadId:"senior"', 'equal:role:"team_lead"', 'equal:department:"resume"', 'equal:isActive:true',
+      ]));
+      expect(getCreatedUserPayload()).toMatchObject({ role: 'agent', department: 'resume', teamLeadId: 'reporting-tl' });
+    });
+
+    it('creates a Resume Admin only in Resume', async () => {
+      const { createAgentAction } = await import('@/app/actions/user');
+      await expect(createAgentAction({ ...base, role: 'resume_admin', department: 'sales' })).rejects.toThrow(RESUME_ONLY);
+      await createAgentAction({ ...base, role: 'resume_admin', department: 'resume' });
+      expect(getCreatedUserPayload()).toMatchObject({ role: 'resume_admin', department: 'resume', teamLeadId: null });
     });
 
     it.each([undefined, 'sales'] as const)('rejects a Compliance user in department %s before creating the login', async department => {

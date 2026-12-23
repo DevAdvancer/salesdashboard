@@ -1,6 +1,7 @@
 "use client";
 
-import { canAssignCalls } from '@/lib/utils/call-assignment';
+import { resumeCallSource } from '@/lib/utils/resume-call-source';
+import { canAssignCalls, canAssignResumeProfiles } from '@/lib/utils/call-assignment';
 import { CrmSelect } from '@/components/ui/crm-select';
 
 import { useCallback, useEffect, useRef, useState, Fragment } from "react";
@@ -68,6 +69,7 @@ function CallsContent() {
   const [appliedSearch, setAppliedSearch] = useState("");
 
   const canAssign = !!user && canAssignCalls(user);
+  const canSeeOwners = !!user && canAssignResumeProfiles(user);
   const [statusFilter, setStatusFilter] = useState("");
   const [ownerFilter, setOwnerFilter] = useState("");
   const [page, setPage] = useState(0);
@@ -101,14 +103,14 @@ function CallsContent() {
 
   useEffect(() => {
     let cancelled = false;
-    if (!canAssign) return;
+    if (!canSeeOwners) return;
     Promise.resolve().then(() => cancelled ? null : getCallRequestOptionsAction())
       .then((opts) => { if (opts && !cancelled) setOptions(opts); })
       .catch((e: unknown) => {
         if (!cancelled) setError(e instanceof Error ? e.message : "Failed to load call requests.");
       });
     return () => { cancelled = true; };
-  }, [canAssign]);
+  }, [canSeeOwners]);
 
   useRealtimeCollection(COLLECTIONS.CALL_REQUESTS, () => {
     void load();
@@ -121,7 +123,7 @@ function CallsContent() {
       const updated = await updateCallRequestStatusAction({ requestId, status });
       if (statusFilter && statusFilter !== updated.status) { await load(); return; }
       setRequests(previous => previous.map(row => row.$id === updated.requestId
-        ? { ...row, status: updated.status, chat: JSON.stringify([...parse<CallRequestChatMessage>(row.chat), updated.message]) } : row));
+        ? { ...row, status: updated.status, chat: JSON.stringify([...parse<CallRequestChatMessage>(row.chat), ...(updated.message ? [updated.message] : [])]) } : row));
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Failed to update status.");
     } finally {
@@ -150,7 +152,7 @@ function CallsContent() {
   };
 
   const createProfile = async (requestId: string) => {
-    if (canAssign) {
+    if (canSeeOwners) {
       router.push('/resume/new?callRequestId=' + encodeURIComponent(requestId));
       return;
     }
@@ -193,7 +195,7 @@ function CallsContent() {
           <option value="">All statuses</option>
           {CALL_REQUEST_STATUSES.filter(s => s !== 'moved_to_marketing').map(s => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
         </CrmSelect>
-        {canAssign && <CrmSelect aria-label="Call owner" value={ownerFilter} onChange={e => { setOwnerFilter(e.target.value); setPage(0); }}>
+        {canSeeOwners && <CrmSelect aria-label="Call owner" value={ownerFilter} onChange={e => { setOwnerFilter(e.target.value); setPage(0); }}>
           <option value="">All assignments</option>
           <option value="unassigned">Unassigned</option>
           <option value="assigned">Assigned</option>
@@ -236,6 +238,8 @@ function CallsContent() {
                 ) : (
                   requests.map((r) => {
                     const chat = parse<CallRequestChatMessage>(r.chat);
+                    const contactPhone = chat.find(message => message.team === 'system' && message.contactPhone)?.contactPhone;
+                    const completedBy = [...chat].reverse().find(message => message.team === 'system' && message.body === 'Status changed to "Call done".')?.senderName;
                     const docs = parse<CallRequestChecklistItem>(r.documentsChecklist);
                     const confirmedCount = docs.filter(doc => doc.confirmed).length;
                     const notApplicableCount = docs.filter(doc => doc.notApplicable).length;
@@ -248,6 +252,7 @@ function CallsContent() {
                         <tr className="border-b last:border-0 border-border align-top">
                           <td className="p-3">
                             <p className="font-medium">{r.clientName}</p>
+                            {contactPhone && <p className="text-xs text-muted-foreground">{contactPhone}</p>}
                             {rowBusy && <span role="status" className="text-xs text-muted-foreground">Saving…</span>}
                             {docs.length > 0 && (
                               <p className="text-[11px] text-muted-foreground mt-1">
@@ -256,8 +261,9 @@ function CallsContent() {
                               </p>
                             )}
                           </td>
-                          <td className="p-3 text-sm">{r.requestedByName}</td>
+                          <td className="p-3 text-sm">{r.requestedByName}<div className="text-xs text-muted-foreground">{resumeCallSource(r.leadId) === 'resume_admin' ? 'Resume Admin' : 'Sales'}</div></td>
                           <td className="p-3">
+                            {r.status === 'call_done' && completedBy && <p className="mb-1 text-xs text-muted-foreground">Completed by {completedBy}</p>}
                             {r.status === 'moved_to_marketing' ? (
                               <span className={`inline-block rounded-full px-3 py-1.5 text-xs font-semibold ${STATUS_BADGE[r.status]}`}>
                                 {STATUS_LABELS[r.status]}
@@ -267,7 +273,7 @@ function CallsContent() {
                                 <CrmSelect
                                   className="flex h-9 w-full rounded-2xl border border-transparent bg-[var(--input)] px-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--ink)]"
                                   value={r.status}
-                                  disabled={rowBusy}
+                                  disabled={rowBusy || Boolean(r.resumeProfileId)}
                                   onChange={(e) =>
                                     changeStatus(r.$id, e.target.value as CallRequestStatus)
                                   }
@@ -324,7 +330,9 @@ function CallsContent() {
                                 {open ? "Hide" : `Chat${chat.length ? ` (${chat.length})` : ""}`}
                               </Button>
                               
-                              {r.resumeProfileId ? (
+                              {r.resumeProfileId && r.canOpenProfile === false ? (
+                                <span className="text-xs text-muted-foreground">Profile created</span>
+                              ) : r.resumeProfileId ? (
                                 <Button
                                   type="button"
                                   size="sm"

@@ -2,7 +2,8 @@ import fc from 'fast-check';
 import { RESUME_PROFILE_STAGES } from '@/lib/types';
 import { getAuthenticatedUserDoc } from '@/lib/server/current-user';
 import { createAdminClient } from '@/lib/server/appwrite';
-import { createResumeProfileAction, submitResumeForApprovalAction, updateComplianceNotesAction, updateResumeProfileAction, moveResumeProfileToMarketingAction, updateComplianceStatusAction } from '@/app/actions/resume-profiles';
+import { createResumeProfileAction, reviewResumeStallAction, submitResumeForApprovalAction, updateComplianceNotesAction, updateResumeProfileAction, moveResumeProfileToMarketingAction, updateComplianceStatusAction } from '@/app/actions/resume-profiles';
+import { pendingStallRequest, resumeStageHistory } from '@/lib/utils/resume-stage-history';
 import { getResumeDashboardDataAction } from '@/app/actions/resume-dashboard';
 import { createNotificationsForRecipients } from '@/lib/server/notifications';
 import { scheduleResumeDeadline } from '@/lib/server/resume-deadline';
@@ -25,7 +26,8 @@ jest.mock('node-appwrite', () => ({
 const profile = { $id: 'p', stage: 'Sent', complianceStatus: 'approved',
   complianceApprovedById: 'reviewer', complianceApprovedAt: '2026-12-15T15:00:00Z', assignedToId: 'agent' };
 const getDocument = jest.fn();
-const db = { uncachedReads: { getDocument }, updateDocument: jest.fn(), createDocument: jest.fn(), listDocuments: jest.fn() };
+const db = { uncachedReads: { getDocument }, updateDocument: jest.fn(), updateDocuments: jest.fn(),
+  clearReadCacheForCollection: jest.fn(), createDocument: jest.fn(), listDocuments: jest.fn() };
 beforeEach(() => {
   jest.clearAllMocks();
   (getAuthenticatedUserDoc as jest.Mock).mockResolvedValue({ $id: 'agent', role: 'agent', department: 'resume' });
@@ -42,16 +44,17 @@ it('assigns a manually created Resume profile to its agent creator', async () =>
 });
 
 it('keeps compliance metadata out of ordinary writes and every stage transition', async () => {
-  await fc.assert(fc.asyncProperty(fc.constantFrom(...RESUME_PROFILE_STAGES), fc.constantFrom(...RESUME_PROFILE_STAGES, undefined), async (from, stage) => {
+  await fc.assert(fc.asyncProperty(fc.constantFrom(...RESUME_PROFILE_STAGES), fc.constantFrom(...RESUME_PROFILE_STAGES.filter(stage => stage !== 'Stalled'), undefined), async (from, stage) => {
     getDocument.mockResolvedValue({ ...profile, stage: from });
     (scheduleResumeDeadline as jest.Mock).mockClear();
-    const result = await updateResumeProfileAction({ $id: 'p', stage, candidateName: 'Person' });
+    const result = await updateResumeProfileAction({ $id: 'p', stage, candidateName: 'Person', stageReason: 'Work finished' });
     expect(result.complianceApprovedById).toBeNull();
     const patch = db.updateDocument.mock.calls.at(-1)[3];
     expect(Object.keys(patch).filter(key => key.startsWith('compliance'))).toEqual([]);
     if (stage !== undefined && stage !== from) {
       expect(scheduleResumeDeadline).toHaveBeenCalledWith('p', stage, patch.stageUpdatedAt);
       expect(scheduleResumeDeadline).toHaveBeenCalledTimes(1);
+      expect(resumeStageHistory(result.data).at(-1)).toMatchObject({ from, to: stage, reason: 'Work finished', actorId: 'agent' });
     } else expect(scheduleResumeDeadline).not.toHaveBeenCalled();
     expect(Boolean(patch.stageUpdatedAt)).toBe(stage !== undefined && stage !== from);
   }));
@@ -67,7 +70,7 @@ it('requires both the saved Modification/Approval stage and compliance approval 
   for (const stage of RESUME_PROFILE_STAGES) {
     for (const complianceStatus of ['pending', 'approved', 'rejected']) {
       getDocument.mockResolvedValue({ ...profile, stage, complianceStatus });
-      const action = moveResumeProfileToMarketingAction('p');
+      const action = moveResumeProfileToMarketingAction('p', 'Ready for marketing');
       if (stage === 'Modification/Approval' && complianceStatus === 'approved') {
         await expect(action).resolves.toMatchObject({ movedToMarketing: true });
       } else await expect(action).rejects.toThrow('Marketing requires');
@@ -84,7 +87,7 @@ it('only permits authorized decisions, returns the saved status and defers deliv
   await expect(updateComplianceStatusAction('p', 'approved')).resolves.toMatchObject({ complianceStatus: 'approved', complianceApprovedById: 'reviewer' });
   expect(after).toHaveBeenCalledTimes(1);
   await (after as jest.Mock).mock.calls[0][0]();
-  expect(createNotificationsForRecipients).toHaveBeenCalledWith(db, ['creator', 'agent'], expect.objectContaining({ targetType: 'resume_profile' }));
+  expect(createNotificationsForRecipients).toHaveBeenCalledWith(db, ['agent'], expect.objectContaining({ targetType: 'resume_profile' }));
   getDocument.mockResolvedValue(profile);
   await updateComplianceStatusAction('p', 'approved');
   expect(db.updateDocument).toHaveBeenCalledTimes(1);
@@ -115,19 +118,64 @@ it('keeps only the latest five activities, including unassigned activity outside
 
 it('will not commit a stage if its deadline could not be published', async () => {
   (scheduleResumeDeadline as jest.Mock).mockRejectedValueOnce(new Error('queue unavailable'));
-  await expect(updateResumeProfileAction({ $id: 'p', stage: 'Formatting' })).rejects.toThrow('queue unavailable');
+  await expect(updateResumeProfileAction({ $id: 'p', stage: 'Formatting', stageReason: 'Ready to format' })).rejects.toThrow('queue unavailable');
   expect(db.updateDocument).not.toHaveBeenCalled();
 });
 
 it('requires explicit submission before compliance can approve', async () => {
   getDocument.mockResolvedValue({ ...profile, stage: 'Tenure making', complianceStatus: null });
-  const submitted = await submitResumeForApprovalAction('p');
+  const submitted = await submitResumeForApprovalAction('p', 'Ready for compliance');
   expect(submitted).toMatchObject({ stage: 'Approval', complianceStatus: 'pending' });
   expect(scheduleResumeDeadline).toHaveBeenCalledWith('p', 'Approval', expect.any(String));
   (getAuthenticatedUserDoc as jest.Mock).mockResolvedValue({ $id: 'reviewer', role: 'compliance' });
   await expect(updateComplianceStatusAction('p', 'approved')).rejects.toThrow('Send this profile');
   getDocument.mockResolvedValue(submitted);
   await expect(updateComplianceStatusAction('p', 'approved')).resolves.toMatchObject({ complianceStatus: 'approved' });
+});
+
+it('requires a reason and ignores client-supplied history', async () => {
+  await expect(updateResumeProfileAction({ $id: 'p', stage: 'Formatting', stageReason: '  ' })).rejects.toThrow('Enter a reason');
+  expect(db.updateDocument).not.toHaveBeenCalled();
+  const updated = await updateResumeProfileAction({ $id: 'p', data: { stageHistory: [{ reason: 'forged' }] } });
+  expect(resumeStageHistory(updated.data)).toEqual([]);
+});
+
+it('rejects a stale stage write without replacing the newer history', async () => {
+  const version = '2026-12-15T15:00:00Z';
+  getDocument.mockResolvedValue({ ...profile, $updatedAt: version });
+  db.updateDocuments.mockResolvedValueOnce({ documents: [] });
+  await expect(updateResumeProfileAction({ $id: 'p', stage: 'Formatting', stageReason: 'Ready to format' }))
+    .rejects.toThrow('This profile changed');
+  expect(db.updateDocuments.mock.calls[0][3]).toEqual([['$id', 'p'], ['$updatedAt', version]]);
+  expect(db.updateDocument).not.toHaveBeenCalled();
+  expect(after).not.toHaveBeenCalled();
+});
+
+it.each(['approved', 'rejected'] as const)('keeps the active stage until Stalled is %s by a reporting lead', async decision => {
+  const agent = { $id: 'agent', name: 'Agent', department: 'resume', role: 'agent', teamLeadId: 'lead' };
+  const lead = { $id: 'lead', name: 'Lead', department: 'resume', role: 'team_lead', teamLeadId: 'senior' };
+  const senior = { $id: 'senior', name: 'Senior', department: 'resume', role: 'senior_tl' };
+  let stored = { ...profile };
+  getDocument.mockImplementation(async (_, __, id) => ({ agent, lead, senior })[id] ?? stored);
+  db.updateDocument.mockImplementation(async (_, __, ___, patch) => (stored = { ...stored, ...patch }));
+  (getAuthenticatedUserDoc as jest.Mock).mockResolvedValue(agent);
+  const queued = await updateResumeProfileAction({ $id: 'p', stage: 'Stalled', stageReason: 'Candidate unavailable' });
+  expect(queued.stage).toBe('Sent');
+  const request = pendingStallRequest(resumeStageHistory(queued.data));
+  expect(request).toMatchObject({ reason: 'Candidate unavailable', actorId: 'agent' });
+  await (after as jest.Mock).mock.calls[0][0]();
+  expect(createNotificationsForRecipients).toHaveBeenCalledWith(db, ['lead', 'senior'],
+    expect.objectContaining({ type: 'resume_stall_review' }), expect.any(Map));
+  await expect(reviewResumeStallAction('p', request!.id, decision, 'Validated')).rejects.toThrow('Only the reporting');
+  (getAuthenticatedUserDoc as jest.Mock).mockResolvedValue({ ...lead, $id: 'outsider' });
+  await expect(reviewResumeStallAction('p', request!.id, decision, 'Validated')).rejects.toThrow('not eligible');
+  (getAuthenticatedUserDoc as jest.Mock).mockResolvedValue(senior);
+  const decided = await reviewResumeStallAction('p', request!.id, decision, 'Validated with the team');
+  expect(decided.stage).toBe(decision === 'approved' ? 'Stalled' : 'Sent');
+  expect(pendingStallRequest(resumeStageHistory(decided.data))).toBeNull();
+  expect(resumeStageHistory(decided.data).at(-1)).toMatchObject({ type: `stall_${decision}`, reason: 'Validated with the team' });
+  expect(scheduleResumeDeadline).not.toHaveBeenCalled();
+  await expect(reviewResumeStallAction('p', request!.id, decision, 'Already reviewed')).rejects.toThrow('no longer pending');
 });
 
 it('locks regular edits and compliance writes once sent to Marketing', async () => {

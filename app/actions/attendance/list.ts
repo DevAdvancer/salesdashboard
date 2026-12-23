@@ -40,11 +40,12 @@ export async function listMyTeamAttendanceAction(input: {
     const agentsResponse = await databases.listDocuments(DATABASE_ID, COLLECTIONS.USERS, [
             Query.equal("role", ["agent", "lead_generation"]),
             Query.equal("teamLeadId", effectiveTeamLeadId),
-            Query.select(["$id", "name", "isActive", "department"]),
+            Query.select(["$id", "name", "isActive", "department", "role"]),
             Query.limit(2000),
           ]);
     const agents = (agentsResponse.documents as unknown as User[])
-            .filter(agent => agent.isActive !== false && matchesDepartmentScope(agent, normalizeDepartment(teamLeadDoc.department)))
+            .filter(agent => agent.isActive !== false && matchesDepartmentScope(agent, normalizeDepartment(teamLeadDoc.department))
+              && (teamLeadDoc.department !== 'resume' || agent.role === 'agent'))
             .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
     const agentIds = agents.map((a) => a.$id);
     agentIds.push(effectiveTeamLeadId);

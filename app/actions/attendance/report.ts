@@ -117,7 +117,7 @@ export async function getAttendanceReportAction(input: {
     }
 
     const teamLeadIds = teamLeads.map((tl) => tl.$id);
-    const allTlAttendanceResponse = teamLeadIds.length > 0 ? await databases.listDocuments(DATABASE_ID, COLLECTIONS.ATTENDANCE, [
+    const allTlAttendanceResponse = departmentScope !== 'resume' && teamLeadIds.length > 0 ? await databases.listDocuments(DATABASE_ID, COLLECTIONS.ATTENDANCE, [
             Query.equal("userId", teamLeadIds),
             Query.greaterThanEqual("dateKey", startDateKey),
             Query.lessThanEqual("dateKey", endDateKey),
@@ -132,7 +132,8 @@ export async function getAttendanceReportAction(input: {
             Query.limit(5000),
           ]) : { documents: [] as unknown[] };
     const allAgents = (allAgentsResponse.documents as unknown as User[])
-            .filter((a) => a.isActive !== false).filter((a) => matchesDepartmentScope(a, departmentScope))
+            .filter(a => a.isActive !== false && matchesDepartmentScope(a, departmentScope)
+              && (departmentScope !== 'resume' || a.role === 'agent'))
             .sort((a, b) => (a.name || "").localeCompare(b.name || ""));
     const allAgentAttendanceResponse = teamLeadIds.length > 0 ? await databases.listDocuments(DATABASE_ID, COLLECTIONS.ATTENDANCE, [
             Query.equal("teamLeadId", teamLeadIds),

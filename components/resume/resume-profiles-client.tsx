@@ -1,6 +1,7 @@
 'use client';
 
 import { resumeStageName, stageSlaLabel } from '@/lib/constants/resume-sla';
+import { pendingStallRequest, resumeStageHistory } from '@/lib/utils/resume-stage-history';
 import { CrmSelect } from '@/components/ui/crm-select';
 
 import { useState } from 'react';
@@ -86,7 +87,7 @@ export function ResumeProfilesClient({
     user?.role === 'developer' ||
     user?.role === 'monitor' ||
     user?.role === 'operations';
-  const canExplicitlyCreate = user?.role === 'team_lead' || user?.role === 'senior_tl' || isLeadership
+  const canExplicitlyCreate = user?.role === 'team_lead' || user?.role === 'senior_tl' || user?.role === 'resume_admin' || isLeadership
     || (user?.role === 'agent' && user.department === 'resume');
 
 
@@ -255,6 +256,9 @@ export function ResumeProfilesClient({
                           {p.stage}
                         </span>
                         <span className="ml-2 whitespace-nowrap text-xs text-muted-foreground">SLA · {stageSlaLabel(p.stage)}</span>
+                        {pendingStallRequest(resumeStageHistory(p.data)) && (
+                          <span className="mt-1 block text-xs font-medium text-amber-600">Stalled approval pending</span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <span className={`text-xs ${complianceColor} capitalize`}>

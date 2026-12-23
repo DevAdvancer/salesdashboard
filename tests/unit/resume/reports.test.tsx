@@ -25,9 +25,9 @@ it('joins intake and completion metrics by person ID and displays intake-only co
     fromCalls: 2,
     created: 4,
     people: [
-      { personId: 'first', name: 'Alex Lee', fromCalls: 2, created: 0 },
-      { personId: 'second', name: 'Alex Lee', fromCalls: 0, created: 1 },
-      { personId: 'intake-only', name: 'Sam Rao', fromCalls: 0, created: 3 },
+      { personId: 'first', name: 'Alex Lee', fromCalls: 2, fromResumeAdmin: 0, created: 0 },
+      { personId: 'second', name: 'Alex Lee', fromCalls: 0, fromResumeAdmin: 1, created: 1 },
+      { personId: 'intake-only', name: 'Sam Rao', fromCalls: 0, fromResumeAdmin: 0, created: 3 },
     ],
   });
   const listDocuments = jest.fn(async (_database, collection) => collection === COLLECTIONS.CALL_REQUESTS
@@ -46,9 +46,9 @@ it('joins intake and completion metrics by person ID and displays intake-only co
   const table = within(await screen.findByRole('table', { name: 'Team Performance' }));
   expect(table.getByRole('columnheader', { name: 'From Sales Calls' })).toBeVisible();
   expect(table.getByRole('columnheader', { name: 'Created Manually' })).toBeVisible();
-  expect(table.getByRole('row', { name: 'Alex Lee 1 2 0 0 N/A' })).toBeVisible();
-  expect(table.getByRole('row', { name: 'Alex Lee 0 0 1 1 0h 5m' })).toBeVisible();
-  expect(table.getByRole('row', { name: 'Sam Rao 0 0 3 0 N/A' })).toBeVisible();
+  expect(table.getByRole('row', { name: 'Alex Lee 1 2 0 0 0 N/A' })).toBeVisible();
+  expect(table.getByRole('row', { name: 'Alex Lee 0 0 1 1 1 0h 5m' })).toBeVisible();
+  expect(table.getByRole('row', { name: 'Sam Rao 0 0 0 3 0 N/A' })).toBeVisible();
   expect(screen.queryByText('New Resume Profiles')).toBeNull();
 });
 

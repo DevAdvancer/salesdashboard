@@ -434,7 +434,7 @@ function AttendanceContent() {
               <>
                 {canEditAttendance && (
                   <>
-                    <Button
+                    {departmentScope === 'sales' && <Button
                       className="w-full sm:w-auto"
                       loading={isSavingAll}
                       disabled={isSavingAll || isPastSelectedDate}
@@ -450,7 +450,7 @@ function AttendanceContent() {
                         setRemarkDialog({ bulkActions: actions, target: "team_leads" });
                       }}>
                       Save Team Leads
-                    </Button>
+                    </Button>}
                     <Button
                       className="w-full sm:w-auto"
                       loading={isSavingAll}
@@ -496,7 +496,7 @@ function AttendanceContent() {
         </div>
       </div>
 
-      {isAdminLikeAttendance && (
+      {isAdminLikeAttendance && departmentScope === 'sales' && (
         <Card className="mb-6">
           <CardHeader>
             <CardTitle>Team Leads</CardTitle>

@@ -18,12 +18,6 @@ export async function getResumeTeamLeads(databases: Pick<Databases, 'listDocumen
     .filter((u) => (u as unknown as { department?: string }).department === 'resume');
 }
 
-/** All active Resume Team Lead ids — the default notification target. */
-export async function getResumeTeamLeadIds(databases: Databases): Promise<string[]> {
-  const leads = await getResumeTeamLeads(databases);
-  return leads.map((u) => u.$id);
-}
-
 export function isResumeSide(user: User): boolean {
   const dept = (user as unknown as { department?: string }).department;
   if (dept === 'resume') return true;

@@ -128,6 +128,7 @@ export default function ResumeReportsPage() {
                       <TableHead scope="col">Team Member</TableHead>
                       <TableHead scope="col" className="text-right">Completed Calls</TableHead>
                       <TableHead scope="col" className="text-right">From Sales Calls</TableHead>
+                      <TableHead scope="col" className="text-right">From Resume Admin</TableHead>
                       <TableHead scope="col" className="text-right">Created Manually</TableHead>
                       <TableHead scope="col" className="text-right">Completed Profiles</TableHead>
                       <TableHead scope="col" className="text-right">Avg Time Taken</TableHead>
@@ -136,7 +137,7 @@ export default function ResumeReportsPage() {
                   <TableBody>
                     {data.agentReports.length === 0 && (
                       <TableRow className="cursor-default hover:bg-transparent">
-                        <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                        <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
                           No data found for this date range.
                         </TableCell>
                       </TableRow>
@@ -146,6 +147,7 @@ export default function ResumeReportsPage() {
                         <TableCell className="font-medium">{person.assignedToName}</TableCell>
                         <TableCell className="text-right tabular-nums">{person.completedCallsCount}</TableCell>
                         <TableCell className="text-right tabular-nums">{person.fromCalls}</TableCell>
+                        <TableCell className="text-right tabular-nums">{person.fromResumeAdmin}</TableCell>
                         <TableCell className="text-right tabular-nums">{person.created}</TableCell>
                         <TableCell className="text-right tabular-nums">{person.completedProfilesCount}</TableCell>
                         <TableCell className="text-right tabular-nums">{person.avgTimingStr}</TableCell>

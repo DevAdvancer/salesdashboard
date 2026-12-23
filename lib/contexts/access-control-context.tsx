@@ -49,6 +49,8 @@ export type ComponentKey =
   | 'team-report'
   | 'compliance-dashboard'
   | 'resume-reports'
+  | 'resume-data-books'
+  | 'resume-request-calls'
   | 'my-call-requests';
 
 interface AccessControlContextType {
@@ -119,6 +121,9 @@ export function AccessControlProvider({ children }: { children: React.ReactNode 
       return false;
     }
 
+    if (componentKey === 'resume-request-calls') return user.department === 'resume' && user.role === 'resume_admin';
+    if (user.role === 'resume_admin' && user.department !== 'resume') return false;
+
     // Explicit restriction for compliance role
     if (user.role === 'compliance') {
       if (componentKey === 'compliance-dashboard' || componentKey === 'settings') {
@@ -136,7 +141,7 @@ export function AccessControlProvider({ children }: { children: React.ReactNode 
       componentKey === 'resume-dashboard' ||
       componentKey === 'resume-profiles' ||
       componentKey === 'resume-marketing' ||
-      componentKey === 'resume-reports'
+      componentKey === 'resume-reports' || componentKey === 'resume-data-books'
     ) {
       if (user.department === 'resume') return true;
       if (

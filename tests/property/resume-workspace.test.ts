@@ -7,11 +7,11 @@ import { handoffDeactivatedUserProfiles } from '@/lib/server/user-deactivation';
 
 jest.mock('@/lib/server/appwrite', () => ({ createAdminClient: jest.fn() }));
 
-it('limits agent creation to Resume and call conversion to the assigned agent', () => {
+it('limits agent creation to Resume and call conversion to the Resume department', () => {
   fc.assert(fc.property(fc.constantFrom('sales', 'resume'), fc.boolean(), (department, ownCall) => {
     const agent = { $id: 'agent', role: 'agent', department } as const;
     expect(canCreateResumeProfile(agent)).toBe(department === 'resume');
-    expect(canHandleCall(agent, { assignedToId: ownCall ? 'agent' : 'other' })).toBe(department === 'resume' && ownCall);
+    expect(canHandleCall(agent, { assignedToId: ownCall ? 'agent' : 'other' })).toBe(department === 'resume');
   }));
 });
 
@@ -26,14 +26,18 @@ it('keeps handoff recipients active, in the same department and within the team 
 });
 
 it('reports each profile once and keeps creator credit when an assignee changes', async () => {
-  const listDocuments = jest.fn().mockResolvedValue({ documents: [
+  const listDocuments = jest.fn().mockResolvedValueOnce({ documents: [
     { $id: 'manual', createdBy: 'original', createdByName: 'Alex', assignedToId: 'recipient' },
     { $id: 'sales', createdBy: 'other', createdByName: 'Alex', callRequestId: 'call' },
+    { $id: 'admin', createdBy: 'other', createdByName: 'Alex', callRequestId: 'internal-call' },
+  ] }).mockResolvedValueOnce({ documents: [
+    { $id: 'call', leadId: 'sales-lead' },
+    { $id: 'internal-call', leadId: 'resume-admin:internal-call' },
   ] });
   const intake = await getResumeIntake({ listDocuments } as never, null, '2026-12-01', '2026-12-31');
-  expect(intake).toEqual({ created: 1, fromCalls: 1, people: [
-    { personId: 'original', name: 'Alex', created: 1, fromCalls: 0 },
-    { personId: 'other', name: 'Alex', created: 0, fromCalls: 1 },
+  expect(intake).toEqual({ created: 1, fromCalls: 1, fromResumeAdmin: 1, people: [
+    { personId: 'original', name: 'Alex', created: 1, fromCalls: 0, fromResumeAdmin: 0 },
+    { personId: 'other', name: 'Alex', created: 0, fromCalls: 1, fromResumeAdmin: 1 },
   ] });
 });
 

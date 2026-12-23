@@ -47,6 +47,9 @@ export async function assignAttendanceDelegateAction(input: {
     const absentUser = absentUserDoc as User;
     const delegateUser = (delegateUserDoc as User | null) ?? null;
     const department = normalizeDepartment(absentUser.department);
+    if (department === 'resume' && (absentUser.role !== 'agent' || (delegateUser && delegateUser.role !== 'agent'))) {
+      throw new Error('Resume attendance cover is available for agents only.');
+    }
     await assertResumeSeniorAttendanceTarget(reads, user, absentUser);
     if (delegateUser?.isActive === false && isResumeSeniorLead(user)) throw new Error('Choose an active delegate.');
     if (delegateUser && !matchesDepartmentScope(delegateUser, department)) {

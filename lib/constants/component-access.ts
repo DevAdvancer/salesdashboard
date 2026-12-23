@@ -11,7 +11,7 @@ export const COMPONENT_ACCESS: RoleAccessMap = {
   history: ['admin', 'developer', 'monitor', 'operations', 'senior_tl', 'team_lead', 'agent'],
   'user-management': ['admin', 'developer', 'monitor', 'operations', 'senior_tl', 'team_lead'],
   'field-management': [],
-  settings: ['admin', 'developer', 'monitor', 'operations', 'senior_tl', 'team_lead', 'agent', 'lead_generation', 'compliance'],
+  settings: ['admin', 'developer', 'monitor', 'operations', 'senior_tl', 'team_lead', 'agent', 'lead_generation', 'compliance', 'resume_admin'],
   beta: ['admin'],
   'branch-management': ['admin', 'developer', 'monitor', 'operations'],
   mock: ['admin', 'developer', 'monitor', 'operations', 'senior_tl', 'team_lead', 'agent'],
@@ -20,7 +20,7 @@ export const COMPONENT_ACCESS: RoleAccessMap = {
   hierarchy: ['admin', 'developer', 'monitor', 'operations', 'senior_tl'],
   'work-queue': ['admin', 'developer', 'monitor', 'operations', 'senior_tl', 'team_lead', 'agent'],
   reports: ['admin', 'developer', 'monitor', 'operations', 'senior_tl', 'team_lead', 'agent'],
-  notifications: ['admin', 'developer', 'monitor', 'operations', 'senior_tl', 'team_lead', 'agent', 'lead_generation'],
+  notifications: ['admin', 'developer', 'monitor', 'operations', 'senior_tl', 'team_lead', 'agent', 'lead_generation', 'resume_admin'],
   attendance: ['admin', 'developer', 'monitor', 'operations', 'senior_tl', 'team_lead'],
   'attendance-report': ['admin', 'developer', 'monitor', 'operations', 'senior_tl', 'team_lead'],
   'lead-requests': ['admin', 'developer', 'monitor', 'operations'],
@@ -69,6 +69,8 @@ export const COMPONENT_ACCESS: RoleAccessMap = {
   'team-report': ['admin', 'developer'],
   'compliance-dashboard': [],
   'resume-reports': [],
+  'resume-data-books': [],
+  'resume-request-calls': ['resume_admin'],
 };
 
 export function isRoleEligibleForComponent(

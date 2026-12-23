@@ -33,13 +33,14 @@ it('respects opt-out and uses the primary address when there is no override', as
 
 it('uses one subject and reference for a Resume call and later events on its converted profile', async () => {
   const profileId = callProfileId(input.targetId);
-  const profile = { ...input, targetId: profileId, targetType: 'resume_profile' };
-  await createNotificationRecord(db, input, { department: 'resume' });
+  const profile = { ...input, targetId: profileId, targetType: 'resume_profile', candidateName: 'Abhirup' };
+  await createNotificationRecord(db, { ...input, candidateName: 'Abhirup' }, { department: 'resume' });
   await (after as jest.Mock).mock.calls[0][0]();
   await createNotificationRecord(db, { ...profile, title: 'Stage updated', body: 'Abhirup moved to Formatting' }, {});
   await createNotificationRecord(db, { ...profile, title: 'SLA exceeded', body: 'Abhirup exceeded the SLA' }, {});
-  await createNotificationRecord(db, { ...profile, targetId: 'another', title: 'Stage updated' }, {});
+  await createNotificationRecord(db, { ...profile, targetId: 'another', candidateName: 'Different Candidate', title: 'Stage updated' }, {});
   const [call, stage, sla, other] = (sendNotificationEmail as jest.Mock).mock.calls.map(([mail]) => mail);
+  expect(call.subject).toBe('CRM HUB | Resume | Abhirup');
   expect(call.references).toEqual([expect.stringMatching(/^<resume-profile\..+>$/)]);
   expect(stage).toMatchObject({ subject: call.subject, references: call.references });
   expect(sla).toMatchObject({ subject: call.subject, references: call.references });

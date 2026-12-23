@@ -14,7 +14,7 @@ it('grants access by role and scope without a per-user beta grant or release dat
     async (role, department, isActive, granted, own, onTeam) => {
       const actor = { $id: 'viewer', role, department, isActive } as User;
       const request = { agentId: own ? 'viewer' : 'sender', teamLeadId: onTeam ? 'viewer' : 'other-tl' };
-      const eligible = isActive && department === 'sales' && role !== 'compliance';
+      const eligible = isActive && department === 'sales' && role !== 'compliance' && role !== 'resume_admin';
       const lookup = jest.mocked(hasBetaFeatureAccess);
       lookup.mockClear().mockResolvedValue(granted);
       expect(await hasLinkedinConversationAccess(database, actor)).toBe(eligible);

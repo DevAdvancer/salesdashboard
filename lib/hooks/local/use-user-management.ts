@@ -80,7 +80,7 @@ export function useUserManagement() {
   const [availableTeamLeads, setAvailableTeamLeads] = useState<User[]>([]);
 
   const [createRole, setCreateRole] = useState<
-    "admin" | "developer" | "team_lead" | "senior_tl" | "agent" | "lead_generation" | "monitor" | "operations" | "compliance"
+    "admin" | "developer" | "team_lead" | "senior_tl" | "agent" | "lead_generation" | "monitor" | "operations" | "compliance" | "resume_admin"
   >("team_lead");
 
   useEffect(() => {
@@ -585,7 +585,8 @@ export function useUserManagement() {
               createRole === "lead_generation" ? "lead_generation" :
               createRole === "monitor" ? "monitor" :
               createRole === "operations" ? "operations" :
-              createRole === "compliance" ? "compliance" : "agent",
+              createRole === "compliance" ? "compliance" :
+              createRole === "resume_admin" ? "resume_admin" : "agent",
             teamLeadId: (createRole === "monitor" || createRole === "operations" || createRole === "compliance") ? undefined : selectedTeamLeadId || undefined,
             branchIds: selectedBranchIds,
             primaryBranchId: selectedBranchIds.length > 1 ? selectedPrimaryBranchId : null,
@@ -686,9 +687,9 @@ export function useUserManagement() {
       return availableTeamLeads;
     }
     return availableTeamLeads.filter(
-      (tl) => (tl.department ?? "sales") === "resume"
+      (tl) => (tl.department ?? "sales") === "resume" && (!showCreateDialog || !isSeniorTL || tl.teamLeadId === user?.$id)
     );
-  }, [availableTeamLeads, activeDashboard, createDepartment]);
+  }, [availableTeamLeads, activeDashboard, createDepartment, showCreateDialog, isSeniorTL, user?.$id]);
 
   useEffect(() => {
     if (!selectedTeamLeadId) return;

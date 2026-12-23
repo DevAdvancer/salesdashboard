@@ -103,7 +103,7 @@ function ResumeDashboardContent() {
         <div aria-hidden="true" className="holiday-garland" />
         
         <div className="flex flex-wrap items-center gap-2 self-start xl:self-auto">
-          {(user.role === 'agent' || user.role === 'team_lead') && <AttendanceSelfToggle />}
+          {user.role === 'agent' && <AttendanceSelfToggle />}
           <NotificationBell />
           <DashboardDateRange
             customMonthStart={reportingPeriod.leadsFromIso}

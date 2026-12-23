@@ -99,7 +99,7 @@ export function Navigation({
   const technicalItemKeys = new Set(["mock", "interview-support", "assessment-support"]);
   const linkedinItemKeys = new Set(["linkedin-requests", "linkedin-conversations", "linkedin-account-management", "linkedin-reports"]);
   const paymentsItemKeys = new Set(["payments-report", "target-report", "technical-payments", "followups-payments"]);
-  const resumeItemKeys = new Set(["resume-dashboard", "resume-profiles", "resume-marketing", "call-requests", "resume-hierarchy", "resume-reports", "compliance-dashboard"]);
+  const resumeItemKeys = new Set(["resume-dashboard", "resume-profiles", "resume-marketing", "call-requests", "resume-hierarchy", "resume-reports", "resume-data-books", "resume-request-calls", "compliance-dashboard"]);
   const salesResumeItemKeys = new Set(["request-calls", "my-call-requests"]);
 
   // Resume-team members get a slim sidebar: the Resume Dashboard, the
@@ -347,6 +347,7 @@ export function Navigation({
           {renderSectionHeader("Dashboard & Reports")}
           {resumeDashboardItem && renderNavButton(resumeDashboardItem)}
           {resumeReportsItem && renderNavButton(resumeReportsItem)}
+          {itemsForUser.filter(item => item.key === 'resume-data-books').map(renderNavButton)}
         </div>
       );
     }
@@ -356,6 +357,7 @@ export function Navigation({
         <div key="section-resume-operations">
           {renderSectionHeader("Operations")}
           {resumeCallsItem && renderNavButton(resumeCallsItem)}
+          {itemsForUser.filter(item => item.key === 'resume-request-calls').map(renderNavButton)}
           {resumeProfilesItem && renderNavButton(resumeProfilesItem)}
           {complianceDashboardItem && renderNavButton(complianceDashboardItem)}
           {resumeMarketingItem && renderNavButton(resumeMarketingItem)}

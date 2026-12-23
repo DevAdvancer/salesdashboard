@@ -26,7 +26,7 @@ export function nextAttendanceReviewAt(now = new Date()) {
 export const ATTENDANCE_EXEMPT_ROLES = ['admin', 'developer', 'monitor', 'operations'] as const;
 export function attendanceExempt(role: string, department?: string) {
   return (ATTENDANCE_EXEMPT_ROLES as readonly string[]).includes(role)
-    || (role === 'senior_tl' && department === 'resume');
+    || (department === 'resume' && role !== 'agent');
 }
 
 /** Public GET pages do not exempt server actions posted to the same URL. */

@@ -210,7 +210,7 @@ function AttendanceReportContent() {
             { label: "Present", value: summary.presentAgents, color: "text-green-600" },
             { label: "Absent", value: summary.absentAgents, color: "text-red-600" },
             { label: "Working on Behalf", value: summary.withDelegate, color: "text-blue-600" },
-            ...(isAdminLike
+            ...(isAdminLike && departmentScope === 'sales'
               ? [
                   { label: "TLs Present", value: summary.tlPresent, color: "text-green-600" },
                   { label: "TLs Absent", value: summary.tlAbsent, color: "text-red-600" },
@@ -264,7 +264,7 @@ function TeamReportCard({ team, isRange, showLinkedin }: { team: TeamReport; isR
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-2">
           <div>
             <CardTitle className="text-base font-semibold">{team.teamLeadName}</CardTitle>
-            <div className="flex flex-wrap items-center gap-2 mt-1">
+            {showLinkedin && <div className="flex flex-wrap items-center gap-2 mt-1">
               {!isRange && <StatusBadge present={team.teamLeadPresent} />}
               {isRange ? (
                 <span className="text-xs font-medium">
@@ -282,7 +282,7 @@ function TeamReportCard({ team, isRange, showLinkedin }: { team: TeamReport; isR
                   Covered by: {team.teamLeadDelegateName}
                 </span>
               )}
-            </div>
+            </div>}
           </div>
 
           <div className="flex gap-3 text-sm shrink-0">

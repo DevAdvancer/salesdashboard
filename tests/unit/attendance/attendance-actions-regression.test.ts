@@ -86,11 +86,11 @@ describe('attendance server actions', () => {
         const action = markAttendancePresentByTeamLeadAction({
           userId: target.$id, currentUserId: senior.$id, dateKey: '2026-07-27', remark: 'Correction',
         });
-        if (department === 'resume' && reportsToSenior) {
+        if (role === 'agent' && department === 'resume' && reportsToSenior) {
           await expect(action).resolves.toMatchObject({ present: true });
           expect(mockCreateDocument).toHaveBeenCalled();
         } else {
-          await expect(action).rejects.toThrow('Unauthorized');
+          await expect(action).rejects.toThrow(/Unauthorized|agents only/);
           expect(mockCreateDocument).not.toHaveBeenCalled();
         }
       },

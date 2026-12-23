@@ -350,6 +350,9 @@ export async function createTeamLeadAction(input: CreateTeamLeadInput & { curren
     }
 
     const { name, email, password, branchIds, primaryBranchId, department } = teamLeadInput;
+    if (callerDoc.role === 'senior_tl' && (department !== callerDoc.department || role !== 'team_lead')) {
+        throw new Error('Senior TLs can only create Team Leads in their own department.');
+    }
     if (!isRoleAllowedInDepartment(role, department ?? 'sales')) {
         throw new Error(RESUME_ONLY_ROLE_ERROR);
     }
@@ -429,15 +432,19 @@ export async function createAgentAction(input: CreateAgentInput & { currentUserI
     }
 
     const role: UserRole = agentInput.role ?? 'agent';
-    if (role !== 'agent' && role !== 'lead_generation' && role !== 'monitor' && role !== 'operations' && role !== 'compliance') {
+    if (role !== 'agent' && role !== 'lead_generation' && role !== 'monitor' && role !== 'operations' && role !== 'compliance' && role !== 'resume_admin') {
         throw new Error('Invalid role for createAgentAction');
     }
+    if (role === 'resume_admin' && !['admin', 'developer'].includes(callerDoc.role)) throw new Error('Permission denied');
     if (role === 'compliance' && callerDoc.role !== 'admin') throw new Error('Permission denied');
     if ((role === 'monitor' || role === 'operations') && callerDoc.role !== 'admin' && callerDoc.role !== 'developer') {
         throw new Error('Permission denied: Only admins and developers can create this role');
     }
 
     const { name, email, password, branchIds, primaryBranchId, department } = agentInput;
+    if (callerDoc.role === 'senior_tl' && callerDoc.department === 'resume' && department !== 'resume') {
+        throw new Error('A Resume Senior TL can only create Resume users.');
+    }
     if (!isRoleAllowedInDepartment(role, department ?? 'sales')) {
         throw new Error(RESUME_ONLY_ROLE_ERROR);
     }
@@ -446,7 +453,16 @@ export async function createAgentAction(input: CreateAgentInput & { currentUserI
     const userId = ID.unique();
 
     const isJustTeamLead = callerDoc.role === 'team_lead';
-    const teamLeadId = role === 'monitor' || role === 'operations' || role === 'compliance' ? null : (isJustTeamLead ? callerDoc.$id : (agentInput.teamLeadId || null));
+    let teamLeadId = role === 'resume_admin' || role === 'monitor' || role === 'operations' || role === 'compliance' ? null : (isJustTeamLead ? callerDoc.$id : (agentInput.teamLeadId || null));
+    if (callerDoc.role === 'senior_tl' && callerDoc.department === 'resume' && department === 'resume') {
+        const { documents } = await databases.listDocuments(DATABASE_ID, USERS_COLLECTION_ID, [
+            Query.equal('department', 'resume'), Query.equal('role', 'team_lead'),
+            Query.equal('teamLeadId', callerDoc.$id), Query.equal('isActive', true),
+            ...(teamLeadId ? [Query.equal('$id', teamLeadId)] : []), Query.limit(2),
+        ]);
+        if (documents.length !== 1) throw new Error('Select an active Team Lead who reports to you.');
+        teamLeadId = documents[0].$id;
+    }
     if (!teamLeadId && role !== 'monitor' && role !== 'operations' && role !== 'compliance' && callerDoc.role !== 'admin' && callerDoc.role !== 'developer' && callerDoc.role !== 'senior_tl') {
         throw new Error("Agents must be assigned to a Team Lead");
     }

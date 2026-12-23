@@ -9,6 +9,7 @@ import type { ResumeDashboardData } from '@/app/actions/resume-dashboard';
 
 const sources = [
   { key: 'fromCalls', label: 'From Sales Calls', color: 'bg-sky-500' },
+  { key: 'fromResumeAdmin', label: 'From Resume Admin', color: 'bg-teal-500' },
   { key: 'created', label: 'Created Manually', color: 'bg-violet-500' },
 ] as const;
 
@@ -17,7 +18,7 @@ export function ResumeIntakeChart({ intake, loading }: {
   loading: boolean;
 }) {
   const [selected, setSelected] = useState<(typeof sources)[number] | null>(null);
-  const scale = Math.max(1, intake?.fromCalls ?? 0, intake?.created ?? 0);
+  const scale = Math.max(1, intake?.fromCalls ?? 0, intake?.fromResumeAdmin ?? 0, intake?.created ?? 0);
   const people = selected ? (intake?.people ?? [])
     .filter(row => row[selected.key] > 0)
     .sort((a, b) => b[selected.key] - a[selected.key] || a.name.localeCompare(b.name)) : [];
